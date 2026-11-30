@@ -248,8 +248,6 @@ pub async fn run_wrappers(
             Ok(())
         }
 
-        info!("in run_wrappers!");
-
         // 1. ingest / parse input and enter preprocessing stage
         let mut input_for_processing =
             ingest_input_and_start_preprocessing(input, external_conditions_data.as_ref())?;
@@ -274,8 +272,6 @@ pub async fn run_wrappers(
             }
         };
 
-        info!("preprocessing happened!!!! 💁🏼");
-
         // 2b.(!) If preprocess-only flag is present and there is a primary calculation key, write out preprocess file
         if preprocess_only {
             for (calculation_key, (input_for_processing, _)) in inputs_by_key {
@@ -298,14 +294,10 @@ pub async fn run_wrappers(
                 .collect::<Result<_, anyhow::Error>>()
                 .map_err(HemError::InvalidRequest)?;
 
-        info!("we have some batched inputs");
-
         let contextualised_results = runner
             .run_batched_hem(&batched_inputs)
             .await
             .map_err(|_| HemError::PanicInCalculation("something happened, idk".to_owned()))?;
-
-        info!("hey we just ran batched hem!!");
 
         // 7. Run wrapper post-processing and capture any output.
         #[instrument(skip_all)]
