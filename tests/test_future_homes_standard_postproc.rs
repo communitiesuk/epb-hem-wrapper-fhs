@@ -1,9 +1,9 @@
 use csv::{ReaderBuilder, StringRecord};
 use futures::future::join_all;
+use home_energy_model::runner::rayon::RayonRunner;
 use home_energy_model_wrapper_fhs::{run_wrappers, FhsFlags};
 use indexmap::IndexMap;
 use itertools::Itertools;
-use rayon::prelude::*;
 use serde_json::Value;
 use std::borrow::Cow;
 use std::fs::File;
@@ -27,44 +27,52 @@ async fn test_fhs_postproc_result_files() {
     let total_files = demo_filepaths.len();
 
     let postproc_and_metric_differences: Vec<(Vec<Difference>, Vec<Difference>, Option<String>)> =
-        join_all(demo_filepaths.par_iter().map(async |demo_input_file_path| {
-            let demo_file_name = demo_input_file_path.file_stem().unwrap().to_str().unwrap();
-            let demo_input = demo_input(&demo_file_name);
+        join_all(
+            demo_filepaths
+                .into_iter()
+                .map(async |demo_input_file_path| {
+                    let demo_file_name =
+                        demo_input_file_path.file_stem().unwrap().to_str().unwrap();
+                    let demo_input = demo_input(&demo_file_name);
 
-            let output_writer = InMemoryDirectoryOutputWriter::new(demo_file_name);
+                    let output_writer = InMemoryDirectoryOutputWriter::new(demo_file_name);
 
-            println!("Running {}", demo_file_name);
+                    let rayon_runner = RayonRunner::new(output_writer.clone(), None, None);
 
-            let result = run_wrappers(
-                demo_input,
-                &output_writer,
-                None,
-                None,
-                &FhsFlags::FHS_COMPLIANCE,
-                false,
-                false,
-                false,
-                &[],
-            )
-            .await;
+                    println!("Running {}", demo_file_name);
 
-            if let Err(e) = result {
-                let failed_file_error = format!(
-                    "💥 Error running project for file {}: {}",
-                    demo_file_name, e
-                );
-                return (vec![], vec![], Some(failed_file_error));
-            }
+                    let result = run_wrappers(
+                        demo_input,
+                        &output_writer,
+                        &rayon_runner,
+                        None,
+                        None,
+                        &FhsFlags::FHS_COMPLIANCE,
+                        false,
+                        false,
+                        false,
+                        &[],
+                    )
+                    .await;
 
-            let rust_files = &output_writer.files();
-            let differences = postproc_csv_results_differences(demo_file_name, rust_files);
-            let metrics_differences =
-                postproc_metrics_results_differences(demo_file_name, rust_files);
-            if differences.is_empty() && metrics_differences.is_empty() {
-                atomic_counter.fetch_add(1, Relaxed);
-            }
-            (differences, metrics_differences, None)
-        }))
+                    if let Err(e) = result {
+                        let failed_file_error = format!(
+                            "💥 Error running project for file {}: {}",
+                            demo_file_name, e
+                        );
+                        return (vec![], vec![], Some(failed_file_error));
+                    }
+
+                    let rust_files = &output_writer.files();
+                    let differences = postproc_csv_results_differences(demo_file_name, rust_files);
+                    let metrics_differences =
+                        postproc_metrics_results_differences(demo_file_name, rust_files);
+                    if differences.is_empty() && metrics_differences.is_empty() {
+                        atomic_counter.fetch_add(1, Relaxed);
+                    }
+                    (differences, metrics_differences, None)
+                }),
+        )
         .await;
 
     let (differences, metric_differences, failed_files): (
@@ -120,14 +128,17 @@ async fn test_fhs_postproc_compliance_differences() {
         "DESN-H-End-02-HP-iMEV-wwhrs-storage-tank",
     ];
     let differences: Vec<(String, usize)> =
-        join_all(demo_files.par_iter().map(async |demo_input_file_name| {
-            let demo_input = demo_input(demo_input_file_name);
+        join_all(demo_files.into_iter().map(async |demo_input_file_name| {
+            let demo_input = demo_input(&demo_input_file_name);
 
             let output_writer = InMemoryDirectoryOutputWriter::new(demo_input_file_name);
 
+            let rayon_runner = RayonRunner::new(output_writer.clone(), None, None);
+
             let result = run_wrappers(
                 demo_input,
-                output_writer.clone(),
+                &output_writer,
+                &rayon_runner,
                 None,
                 None,
                 &FhsFlags::FHS_COMPLIANCE,

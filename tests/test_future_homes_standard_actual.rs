@@ -2,6 +2,7 @@ mod common;
 
 use approx::assert_relative_eq;
 use common::{InMemoryDirectoryOutputWriter, DEMO_FILES_DIR, FLOAT_THRESHOLD};
+use home_energy_model::runner::rayon::RayonRunner;
 use home_energy_model::OutputFormat;
 use home_energy_model_wrapper_fhs::{run_wrappers, FhsFlags};
 use indexmap::IndexMap;
@@ -10,7 +11,6 @@ use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
-
 // The contents of this file is a port from the python `test_future_homes_standard_actual.py`.
 // It compares the results from running two input files in `actual` mode, against the expected
 // output files provided by the Python.
@@ -58,12 +58,15 @@ fn demo_input(demo_input_file_name: &str) -> BufReader<File> {
 }
 
 /// Run one demo file through the wrapper in actual mode, returning the files it wrote.
-fn run_demo_actual(demo_input_file_name: &str) -> IndexMap<String, String> {
+async fn run_demo_actual(demo_input_file_name: &str) -> IndexMap<String, String> {
     let output_writer = InMemoryDirectoryOutputWriter::new(demo_input_file_name);
+
+    let rayon_runner = RayonRunner::new(output_writer.clone(), None, None);
 
     let result = run_wrappers(
         demo_input(demo_input_file_name),
         &output_writer,
+        &rayon_runner,
         None,
         None,
         &FhsFlags::FHS, // equivalent to running "actual" in Python
@@ -71,7 +74,8 @@ fn run_demo_actual(demo_input_file_name: &str) -> IndexMap<String, String> {
         false,
         false,
         &[OutputFormat::Csv],
-    );
+    )
+    .await;
     result.unwrap_or_else(|e| panic!("run_wrappers failed for {demo_input_file_name}: {e}"));
 
     output_writer.files()
@@ -257,9 +261,9 @@ fn compare_demo_metrics(files: &IndexMap<String, String>, demo_input_file_name: 
     );
 }
 
-#[test]
-fn test_demo_file() {
-    let files = run_demo_actual(FHS_DEMO_FILE);
+#[tokio::test]
+async fn test_demo_file() {
+    let files = run_demo_actual(FHS_DEMO_FILE).await;
     let results_suffix = "__FHS__results.csv";
     compare_results_files(
         actual_output(&files, FHS_DEMO_FILE, results_suffix),
@@ -270,9 +274,9 @@ fn test_demo_file() {
     compare_summary(&files, FHS_DEMO_FILE);
 }
 
-#[test]
-fn test_demo_file_metrics_and_summary() {
-    let files = run_demo_actual(FHS_DEMO_FILE_WITHOUT_RESULTS_CSV);
+#[tokio::test]
+async fn test_demo_file_metrics_and_summary() {
+    let files = run_demo_actual(FHS_DEMO_FILE_WITHOUT_RESULTS_CSV).await;
     compare_demo_metrics(&files, FHS_DEMO_FILE_WITHOUT_RESULTS_CSV);
     compare_summary(&files, FHS_DEMO_FILE_WITHOUT_RESULTS_CSV);
 }

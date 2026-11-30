@@ -1,11 +1,12 @@
+use futures::future::join_all;
 use home_energy_model::output_writer::OutputWriter;
 use home_energy_model::read_weather_file::{
     cibse_weather_data_to_external_conditions, ExternalConditions,
 };
+use home_energy_model::runner::rayon::RayonRunner;
 use home_energy_model::OutputFormat;
 use home_energy_model_wrapper_fhs::{run_wrappers, FhsFlags};
 use indexmap::IndexMap;
-use rayon::prelude::*;
 use serde_json::{json, Number, Value};
 use std::collections::HashMap;
 use std::fs::File;
@@ -32,8 +33,8 @@ static MODE_OUTPUTS: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::n
     ])
 });
 
-#[test]
-fn test_fhs_preprocessing_output_against_provided_results() {
+#[tokio::test]
+async fn test_fhs_preprocessing_output_against_provided_results() {
     let demo_file_names = [
         "demo_FHS",
         "DESN-H-End-02-ESH-cMEV",
@@ -51,7 +52,7 @@ fn test_fhs_preprocessing_output_against_provided_results() {
         let external_conditions = get_external_conditions_for(file_name);
         let output_writer = InMemoryDirectoryOutputWriter::new(file_name);
 
-        run_fhs_preprocessing(file_name, external_conditions, &output_writer);
+        run_fhs_preprocessing(file_name, external_conditions, &output_writer).await;
 
         let files = output_writer.files();
         let file_differences =
@@ -78,38 +79,44 @@ fn test_fhs_preprocessing_output_against_provided_results() {
     )
 }
 
-#[test]
-fn test_fhs_preprocessing_output_against_generated_results() {
-    let differences: Vec<(String, usize)> = fs::read_dir(DEMO_FILES_DIR)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| path.is_file() && path.extension().is_some_and(|ext| ext == "json"))
-        .collect::<Vec<PathBuf>>()
-        .into_par_iter()
-        .map(|path| {
-            let demo_input_file_name = path.clone();
-            let demo_input_file_name = demo_input_file_name.file_stem().unwrap().to_str().unwrap();
-            let output_writer = InMemoryDirectoryOutputWriter::new(demo_input_file_name);
+#[tokio::test]
+async fn test_fhs_preprocessing_output_against_generated_results() {
+    let differences: Vec<(String, usize)> = join_all(
+        fs::read_dir(DEMO_FILES_DIR)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.is_file() && path.extension().is_some_and(|ext| ext == "json"))
+            .collect::<Vec<PathBuf>>()
+            .into_iter()
+            .map(async |path| {
+                let demo_input_file_name = path.clone();
+                let demo_input_file_name =
+                    demo_input_file_name.file_stem().unwrap().to_str().unwrap();
+                let output_writer = InMemoryDirectoryOutputWriter::new(demo_input_file_name);
 
-            run_fhs_preprocessing(demo_input_file_name, None, &output_writer);
+                run_fhs_preprocessing(demo_input_file_name, None, &output_writer).await;
 
-            let files = output_writer.files();
-            let file_differences =
-                get_file_differences(GENERATED_EXPECTED_OUTPUT_DIR, &demo_input_file_name, &files);
+                let files = output_writer.files();
+                let file_differences = get_file_differences(
+                    GENERATED_EXPECTED_OUTPUT_DIR,
+                    &demo_input_file_name,
+                    &files,
+                );
 
-            if !file_differences.is_empty() {
-                println!(
-                    "\nmismatches found for {demo_input_file_name}: {}\n\n{:-^120}",
-                    file_differences.join(", "),
-                    ""
+                if !file_differences.is_empty() {
+                    println!(
+                        "\nmismatches found for {demo_input_file_name}: {}\n\n{:-^120}",
+                        file_differences.join(", "),
+                        ""
+                    )
+                }
+                (
+                    format!("{demo_input_file_name}: {}", file_differences.join(", "),),
+                    file_differences.len(),
                 )
-            }
-            (
-                format!("{demo_input_file_name}: {}", file_differences.join(", "),),
-                file_differences.len(),
-            )
-        })
-        .collect();
+            }),
+    )
+    .await;
     let (differences, total_difference_count) =
         differences
             .into_iter()
@@ -164,10 +171,13 @@ async fn run_fhs_preprocessing(
             .unwrap_or_else(|_| panic!("Failed to open file: {:?}", input_file_path)),
     );
 
+    let rayon_runner = RayonRunner::new(output_writer.clone(), None, None);
+
     println!("\nStarting to run Rust FHS preprocessing for: {input_file_name}.json");
     let result = run_wrappers(
         input,
         output_writer,
+        &rayon_runner,
         external_conditions,
         None,
         &FhsFlags::FHS_COMPLIANCE,
