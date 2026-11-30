@@ -21,6 +21,7 @@ use home_energy_model::read_weather_file::{
 };
 #[cfg(feature = "use-aws-step-functions")]
 pub use home_energy_model::runner::aws_step_functions::AwsStepFunctionHemRunner;
+use home_energy_model::runner::BatchError;
 pub use home_energy_model::runner::RunsBatchedHemAsync;
 pub use home_energy_model::HemResponse;
 pub use home_energy_model::HEM_VERSION;
@@ -31,7 +32,7 @@ use std::collections::HashMap;
 use std::fmt::Debug;
 use std::io::{BufReader, Cursor, Read};
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use tracing::{error, info, instrument};
+use tracing::{error, instrument};
 
 pub mod future_homes_standard;
 mod random;
@@ -81,11 +82,11 @@ pub enum ChosenWrapper {
     FhsCompliance(FhsComplianceWrapper),
 }
 
-#[derive(Copy, Clone, Debug, Eq, Hash, PartialEq)]
+#[derive(Copy, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum CalculationKey {
     Fhs,
-    FhsFee,
     FhsNotional,
+    FhsFee,
     FhsNotionalFee,
 }
 
@@ -297,7 +298,18 @@ pub async fn run_wrappers(
         let contextualised_results = runner
             .run_batched_hem(&batched_inputs)
             .await
-            .map_err(|_| HemError::PanicInCalculation("something happened, idk".to_owned()))?;
+            .map_err(|e| {
+                match e {
+                    BatchError::BatchFailed(batch) => {
+                        HemError::Infrastructure(batch.to_string())
+                    }
+                    BatchError::CalculationFailures(mut failures) => {
+                        failures.sort_by(|a, b| a.key.cmp(&b.key));
+
+                        failures.into_iter().next().expect("At least one failure was expected in a BatchError::CalculationFailures variant").error
+                    }
+                }
+            })?;
 
         // 7. Run wrapper post-processing and capture any output.
         #[instrument(skip_all)]
