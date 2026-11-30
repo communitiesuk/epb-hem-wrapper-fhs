@@ -30,6 +30,7 @@ serde_valid = "3.2.0"
 strum = "0.28.0"
 strum_macros = "0.28.0"
 thiserror = "2.0.17"
+tokio = { version = "1.54.1", features = ["full"], optional = true }
 tracing = "0.1.43"
 tracing-subscriber = { version = "0.3.23", optional = true }
 
@@ -48,6 +49,7 @@ doc = false
 required-features = ["cli"]
 
 [features]
+default = ["home-energy-model/rayon"]
 indicatif = ["home-energy-model/indicatif"]
-cli = ["dep:clap", "dep:tracing-subscriber", "home-energy-model/cli"]
+cli = ["dep:clap", "dep:tracing-subscriber", "home-energy-model/cli", "tokio"]
 use-aws-step-functions = ["home-energy-model/use-aws-step-functions"]

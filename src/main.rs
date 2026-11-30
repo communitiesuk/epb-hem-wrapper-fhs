@@ -3,6 +3,7 @@ use home_energy_model::output_writer::FileOutputWriter;
 use home_energy_model::read_weather_file::{
     epw_weather_data_to_external_conditions, ExternalConditions,
 };
+use home_energy_model::runner::rayon::RayonRunner;
 use home_energy_model::OutputFormat;
 use home_energy_model_wrapper_fhs::run_wrappers;
 use home_energy_model_wrapper_fhs::FhsFlags;
@@ -122,7 +123,8 @@ struct WeatherFileType {
     cibse_weather_file: Option<String>,
 }
 
-fn main() -> anyhow::Result<()> {
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
     let args = WrappersArgs::parse();
 
     // set up basic tracing
@@ -174,9 +176,16 @@ fn main() -> anyhow::Result<()> {
 
     let project_flags = (&args).into();
 
+    let rayon_runner = RayonRunner::new(
+        file_output.clone(),
+        args.heat_balance.into(),
+        args.detailed_output_heating_cooling.into(),
+    );
+
     let response = run_wrappers(
         BufReader::new(File::open(Path::new(input_file))?),
         &file_output,
+        &rayon_runner,
         external_conditions,
         args.tariff_file.as_ref().map(|f| f.as_str()),
         &project_flags,
@@ -184,7 +193,8 @@ fn main() -> anyhow::Result<()> {
         args.heat_balance,
         args.detailed_output_heating_cooling,
         &args.core_output_formats,
-    )?;
+    )
+    .await?;
 
     if let Some(response) = response {
         debug!(
