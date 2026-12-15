@@ -456,6 +456,10 @@ impl InputForProcessing {
         )
     }
 
+    pub(crate) fn preheated_water_source(&self) -> JsonAccessResult<Option<&JsonValue>> {
+        Ok(self.root()?.get("PreHeatedWaterSource"))
+    }
+
     pub(crate) fn remove_preheated_water_sources(&mut self) -> JsonAccessResult<&mut Self> {
         self.remove_root_key("PreHeatedWaterSource")
     }

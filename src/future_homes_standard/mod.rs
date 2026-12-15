@@ -26,6 +26,7 @@ use std::sync::LazyLock;
 use tracing::error;
 
 mod appliance;
+mod diverter_validation;
 mod fhs_compliance_response;
 pub mod fhs_schema_validation;
 #[allow(clippy::module_inception)]
