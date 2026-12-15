@@ -49,6 +49,30 @@ pub(crate) fn tank_charged_by_diverter(
     bail!("Diverter heat source '{heat_source_name}' names no heat source of the hot water cylinder or of a pre-heated tank.")
 }
 
+/// Validate that each diverter names an immersion heater it can actually charge.
+///
+/// The core model connects a diverter to a heat source on three conditions: the heat source
+/// carries the name the diverter gives, it is an immersion heater, and it draws on the energy
+/// supply the diverter itself is declared on. Where any of them fails the input is accepted and
+/// the simulation completes, with the surplus generation simply never diverted, so the
+/// conditions are checked here instead.
+///
+/// This runs before the wrapper branches by mode, which is the only place it can: notional and
+/// FEE preprocessing remove the diverter, so a check made during a mode's own preprocessing
+/// would refuse the input in the actual mode while accepting it in the other three. One input
+/// file has to get one verdict.
+pub(crate) fn validate_diverter_heat_sources(input: &InputForProcessing) -> anyhow::Result<()> {
+    for (_supply_name, energy_supply) in input.energy_supplies()? {
+        let Some(_diverter) = energy_supply.get("diverter") else {
+            continue;
+        };
+    }
+
+    // TODO complete function and tests
+
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -194,6 +218,22 @@ mod tests {
             // nothing else
             assert!(result.is_err());
             assert_eq!(result.unwrap_err().to_string(), "Diverter heat source 'boiler' is a HeatSourceWet. A diverter charges an immersion heater, so it must name one.")
+        }
+    }
+
+    mod test_validate_diverter_heat_sources {
+        use super::*;
+
+        #[rstest]
+        fn test_does_not_error_without_a_diverter(immersion: Value) {
+            // Given a dwelling with no diverter on any energy supply
+            let input = input(json!({"immersion": immersion}).into(), None, None);
+
+            // When validation is called
+            let result = validate_diverter_heat_sources(&input);
+
+            // Then no error is raised
+            assert!(result.is_ok());
         }
     }
 }

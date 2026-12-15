@@ -1349,6 +1349,10 @@ impl InputForProcessing {
             .and_then(|energy_supply| energy_supply.as_object()))
     }
 
+    pub(crate) fn energy_supplies(&self) -> JsonAccessResult<&Map<String, JsonValue>> {
+        self.root_object("EnergySupply")
+    }
+
     pub fn energy_supplies_mut(&mut self) -> JsonAccessResult<Vec<&mut Map<String, JsonValue>>> {
         Ok(self
             .root_object_mut("EnergySupply")?
