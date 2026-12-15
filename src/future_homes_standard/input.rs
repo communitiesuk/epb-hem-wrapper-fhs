@@ -464,21 +464,6 @@ impl InputForProcessing {
         Ok(self.root()?.contains_key("PreHeatedWaterSource"))
     }
 
-    pub(crate) fn _all_preheated_tank_heat_source_values_mut(
-        &mut self,
-    ) -> JsonAccessResult<Vec<&mut JsonValue>> {
-        Ok(self
-            .root_object_mut("PreHeatedWaterSource")?
-            .get_mut("preheated tank")
-            .ok_or_else(|| json_error("preheated tank not found"))?
-            .get_mut("HeatSource")
-            .ok_or_else(|| json_error("HeatSource not found"))?
-            .as_object_mut()
-            .ok_or_else(|| json_error("HeatSource not an object"))?
-            .values_mut()
-            .collect())
-    }
-
     pub(crate) fn preheated_tank_mut(&mut self) -> JsonAccessResult<&mut JsonValue> {
         self.root_object_mut("PreHeatedWaterSource")?
             .get_mut("preheated tank")
