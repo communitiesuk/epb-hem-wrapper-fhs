@@ -1,3 +1,4 @@
+use crate::future_homes_standard::diverter_validation::validate_diverter_heat_sources;
 use crate::future_homes_standard::future_homes_standard::initial_preprocessing;
 use crate::future_homes_standard::heat_battery_validation::validate_heat_battery_charging;
 use crate::future_homes_standard::input::{ingest_for_processing, InputForProcessing};
@@ -216,6 +217,11 @@ pub async fn run_wrappers(
             // // preprocessing strips the flag and a later check would pass the notional modes and fail the
             // // actual ones on the same input file
             validate_smart_air_brick_floors(&input_for_processing)?;
+            // Validate each diverter charges an immersion heater the core model can connect it to.
+            // Before the mode branch, because notional and FEE preprocessing remove the diverter and a
+            // later check would pass those modes and fail the actual one on the same input file
+            validate_diverter_heat_sources(&input_for_processing)?;
+
             Ok(input_for_processing)
         }
 
@@ -324,7 +330,7 @@ pub async fn run_wrappers(
             detailed_output_heating_cooling: bool,
             custom_energy_supply_factors: &HashMap<CalculationKey, CustomEnergySourceFactors>,
         ) -> anyhow::Result<Option<HemResponse>> {
-                wrapper.apply_postprocessing( output, results, flags, core_output_formats, heat_balance, detailed_output_heating_cooling, custom_energy_supply_factors)
+            wrapper.apply_postprocessing(output, results, flags, core_output_formats, heat_balance, detailed_output_heating_cooling, custom_energy_supply_factors)
         }
 
         let custom_energy_supply_factors = inputs_by_key.iter().map(|(key, (_, factors))| (*key, factors.clone())).collect::<HashMap<_, _>>();
@@ -332,7 +338,7 @@ pub async fn run_wrappers(
         run_wrapper_postprocessing(output_writer, &contextualised_results, &wrapper, flags, core_output_formats, heat_balance, detailed_output_heating_cooling, &custom_energy_supply_factors)
             .map_err(|e| HemError::ErrorInPostprocessing(PostprocessingError::new(e)))
     }
-    .await
+        .await
 }
 
 type CustomEnergySourceFactors = IndexMap<ArcStr, CustomEnergySourceFactor>;

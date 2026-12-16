@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 use crate::future_homes_standard::input::{json_error, InputForProcessing};
 use anyhow::bail;
 use serde_json::Value;
