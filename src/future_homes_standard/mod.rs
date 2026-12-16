@@ -26,6 +26,7 @@ use std::sync::LazyLock;
 use tracing::error;
 
 mod appliance;
+pub(crate) mod cold_water_feed_validation;
 pub(crate) mod diverter_validation;
 mod fhs_compliance_response;
 pub mod fhs_schema_validation;

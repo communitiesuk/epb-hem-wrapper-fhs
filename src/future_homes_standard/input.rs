@@ -96,7 +96,7 @@ impl InputForProcessing {
         Ok(self)
     }
 
-    fn root_object(&self, root_key: &str) -> JsonAccessResult<&Map<String, JsonValue>> {
+    pub(crate) fn root_object(&self, root_key: &str) -> JsonAccessResult<&Map<String, JsonValue>> {
         self.root()?
             .get(root_key)
             .ok_or(json_error(format!("No {root_key} node found")))?
@@ -124,7 +124,7 @@ impl InputForProcessing {
             .ok_or(json_error(format!("{root_key} node was not an object")))
     }
 
-    fn optional_root_object(
+    pub(crate) fn optional_root_object(
         &self,
         root_key: &str,
     ) -> JsonAccessResult<Option<&Map<String, JsonValue>>> {
@@ -1696,6 +1696,22 @@ impl InputForProcessing {
         }
 
         Ok(fuel_types)
+    }
+
+    pub(crate) fn all_cold_water_feed_names(&self) -> JsonAccessResult<HashSet<ArcStr>> {
+        let mut feed_names = self
+            .root_object("ColdWaterSource")?
+            .keys()
+            .map(Into::into)
+            .collect::<HashSet<_>>();
+
+        for source_key in ["PreHeatedWaterSource", "WWHRS"] {
+            if let Some(sources) = self.optional_root_object(source_key)? {
+                feed_names.extend(sources.keys().map(Into::into));
+            }
+        }
+
+        Ok(feed_names)
     }
 
     pub fn has_appliances(&self) -> JsonAccessResult<bool> {
