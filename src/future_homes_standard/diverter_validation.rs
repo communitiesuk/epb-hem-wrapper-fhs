@@ -2,7 +2,6 @@
 
 use crate::future_homes_standard::input::{json_error, InputForProcessing};
 use anyhow::bail;
-use home_energy_model::ArcStr;
 use serde_json::Value;
 
 /// Return the name and contents of the tank holding the heat source a diverter charges.
@@ -22,8 +21,8 @@ use serde_json::Value;
 ///     The name matches no heat source of any tank, or matches one that is not an immersion heater.
 pub(crate) fn tank_charged_by_diverter(
     input: &InputForProcessing,
-    heat_source_name: ArcStr,
-) -> anyhow::Result<(ArcStr, Value)> {
+    heat_source_name: &str,
+) -> anyhow::Result<(String, Value)> {
     let mut tanks = input.hot_water_source()?.clone();
     if let Some(preheated) = input.preheated_water_source()?.and_then(Value::as_object) {
         tanks.extend(preheated.clone())
@@ -31,7 +30,7 @@ pub(crate) fn tank_charged_by_diverter(
     for (tank_name, tank) in tanks {
         let Some(heat_source) = tank
             .get("HeatSource")
-            .and_then(|heat_source| heat_source.get(heat_source_name.as_str()))
+            .and_then(|heat_source| heat_source.get(heat_source_name))
         else {
             continue;
         };
@@ -43,7 +42,7 @@ pub(crate) fn tank_charged_by_diverter(
             bail!("Diverter heat source '{heat_source_name}' is a {heat_source_type}. A diverter charges an immersion heater, so it must name one.")
         }
 
-        return Ok((tank_name.into(), tank));
+        return Ok((tank_name, tank));
     }
 
     bail!("Diverter heat source '{heat_source_name}' names no heat source of the hot water cylinder or of a pre-heated tank.")
@@ -62,13 +61,25 @@ pub(crate) fn tank_charged_by_diverter(
 /// would refuse the input in the actual mode while accepting it in the other three. One input
 /// file has to get one verdict.
 pub(crate) fn validate_diverter_heat_sources(input: &InputForProcessing) -> anyhow::Result<()> {
-    for (_supply_name, energy_supply) in input.energy_supplies()? {
-        let Some(_diverter) = energy_supply.get("diverter") else {
+    for (supply_name, energy_supply) in input.energy_supplies()? {
+        let Some(diverter) = energy_supply.get("diverter") else {
             continue;
         };
+        let heat_source_name = diverter
+            .get("HeatSource")
+            .and_then(Value::as_str)
+            .ok_or_else(|| json_error("Diverter 'HeatSource' missing or not a string"))?;
+        let (_, tank) = tank_charged_by_diverter(input, heat_source_name)?;
+        let heat_source_supply = tank
+            .get("HeatSource")
+            .and_then(|hs| hs.get(heat_source_name))
+            .and_then(|hs| hs.get("EnergySupply"))
+            .and_then(Value::as_str)
+            .ok_or_else(|| json_error("Tank 'HeatSource' missing or invalid"))?;
+        if heat_source_supply != supply_name {
+            bail!("The diverter on energy supply '{supply_name}' charges heat source '{heat_source_name}', which draws on energy supply '{heat_source_supply}'. The core model connects a diverter only to a heat source on its own energy supply, so nothing would be diverted.");
+        }
     }
-
-    // TODO complete function and tests
 
     Ok(())
 }
@@ -136,7 +147,7 @@ mod tests {
             let input = input(json!({"immersion": immersion}).into(), None, None);
 
             // When the tank is resolved
-            let (tank_name, tank) = tank_charged_by_diverter(&input, "immersion".into()).unwrap();
+            let (tank_name, tank) = tank_charged_by_diverter(&input, "immersion").unwrap();
 
             // Then it is the cylinder
             assert_eq!(tank_name, "hw cylinder");
@@ -154,8 +165,7 @@ mod tests {
             );
 
             // When the tank is resolved
-            let (tank_name, tank) =
-                tank_charged_by_diverter(&input, "pv immersion".into()).unwrap();
+            let (tank_name, tank) = tank_charged_by_diverter(&input, "pv immersion").unwrap();
 
             // Then it is the pre-heated tank, whose type decides which quantity the diverter's
             // control carries, and which is not always the cylinder's
@@ -170,7 +180,7 @@ mod tests {
             let input = input(None, json!({"pv immersion": immersion}).into(), None);
 
             // When the tank is resolved
-            let (tank_name, _) = tank_charged_by_diverter(&input, "pv immersion".into()).unwrap();
+            let (tank_name, _) = tank_charged_by_diverter(&input, "pv immersion").unwrap();
 
             // Then the cylinder is passed over rather than treated as an error
             assert_eq!(tank_name, "preheated tank");
@@ -182,11 +192,10 @@ mod tests {
             let input = input(json!({"immersion": immersion}).into(), None, None);
 
             // When the tank is resolved
-            let result = tank_charged_by_diverter(&input, "no such heat source".into());
+            let result = tank_charged_by_diverter(&input, "no such heat source");
 
             // Then it is refused rather than reaching the core model, which matches the name by
             // equality and silently diverts nothing
-            assert!(result.is_err());
             assert_eq!(
                 result.unwrap_err().to_string(),
                 "Diverter heat source 'no such heat source' names no heat source of the hot water cylinder or of a pre-heated tank."
@@ -212,12 +221,14 @@ mod tests {
             );
 
             // When the tank is resolved
-            let result = tank_charged_by_diverter(&input, "boiler".into());
+            let result = tank_charged_by_diverter(&input, "boiler");
 
             // Then it is refused: the core model connects a diverter to an immersion heater and to
             // nothing else
-            assert!(result.is_err());
-            assert_eq!(result.unwrap_err().to_string(), "Diverter heat source 'boiler' is a HeatSourceWet. A diverter charges an immersion heater, so it must name one.")
+            assert_eq!(
+                result.unwrap_err().to_string(),
+                "Diverter heat source 'boiler' is a HeatSourceWet. A diverter charges an immersion heater, so it must name one."
+            )
         }
     }
 
@@ -234,6 +245,77 @@ mod tests {
 
             // Then no error is raised
             assert!(result.is_ok());
+        }
+
+        #[rstest]
+        fn test_does_not_error_for_a_diverter_on_its_heat_sources_supply(immersion: Value) {
+            // Given a diverter charging an immersion heater drawing on the same energy supply
+            let input = input(
+                json!({"immersion": immersion}).into(),
+                None,
+                Some(&[("mains elec", "immersion")]),
+            );
+
+            // When validation is called
+            let result = validate_diverter_heat_sources(&input);
+
+            // Then no error is raised
+            assert!(result.is_ok());
+        }
+
+        #[rstest]
+        fn test_error_for_a_diverter_on_a_different_supply_from_its_heat_source(immersion: Value) {
+            // Given a diverter whose immersion heater draws on the dwelling's other electricity
+            // supply, which both the schema and the core's own input model accept
+            let input = input(
+                json!({"immersion": immersion}).into(),
+                None,
+                Some(&[("pv supply", "immersion")]),
+            );
+
+            // When validation is called
+            let result = validate_diverter_heat_sources(&input);
+
+            // Then it is refused naming both supplies. The core model connects the two only where
+            // they match, so the simulation would otherwise complete with nothing diverted
+            assert_eq!(
+                result.unwrap_err().to_string(),
+                "The diverter on energy supply 'pv supply' charges heat source 'immersion', which draws on energy supply 'mains elec'. The core model connects a diverter only to a heat source on its own energy supply, so nothing would be diverted."
+            )
+        }
+
+        #[rstest]
+        fn test_error_for_a_diverter_naming_a_heat_source_no_tank_holds(immersion: Value) {
+            // Given a diverter naming a heat source that no tank holds
+            let input = input(
+                json!({"immersion": immersion}).into(),
+                None,
+                Some(&[("mains elec", "mistyped")]),
+            );
+
+            // When validation is called, then the resolution refuses it
+            let result = validate_diverter_heat_sources(&input);
+
+            assert!(result
+                .unwrap_err()
+                .to_string()
+                .starts_with("Diverter heat source 'mistyped' names no heat source"));
+        }
+
+        #[rstest]
+        fn test_checks_the_diverter_on_every_energy_supply(immersion: Value) {
+            // Given a sound diverter on one supply and a mismatched one on the next
+            let input = input(
+                json!({"immersion": immersion, "pv immersion": immersion}).into(),
+                None,
+                Some(&[("mains elec", "immersion"), ("pv supply", "pv immersion")]),
+            );
+
+            // When validation is called
+            let result = validate_diverter_heat_sources(&input);
+
+            // Then the second is still refused, the first having been accepted
+            assert!(result.unwrap_err().to_string().contains("'pv supply'"));
         }
     }
 }
