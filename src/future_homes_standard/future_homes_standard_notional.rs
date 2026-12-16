@@ -1956,6 +1956,48 @@ mod tests {
         assert_eq!(whole_dwelling_u_values, expected);
     }
 
+    #[test]
+    fn test_edit_opaque_ajdztu_elements_sets_walls_to_an_unheated_space() {
+        // Given walls, a ceiling and a floor between the dwelling and an unheated space, each
+        // carrying the actual dwelling's construction and the resistance of the space beyond
+        let input_json = json!({
+            "Zone": {
+                "z": {
+                    "BuildingElement": ([("wall", 90), ("ceiling", 0), ("floor", 180)]
+                        .into_iter()
+                        .map(|(name, pitch)| (name, json!({
+                            "type": "BuildingElementAdjacentUnconditionedSpace_Simple",
+                            "pitch": pitch,
+                            "thermal_resistance_construction": 2.5,
+                            "thermal_resistance_unconditioned_space": 0.5,
+                        })))
+                        .collect::<Value>())
+                }
+            }
+        });
+        let mut input = InputForProcessing { input: input_json };
+
+        // When the notional fabric is applied
+        edit_opaque_adjztu_elements(&mut input).unwrap();
+
+        // Then each takes the notional U-value for its heat flow direction, and the declared
+        // construction resistance is removed so the engine cannot prefer it over that U-value
+        let elements = &input.input["Zone"]["z"]["BuildingElement"];
+
+        assert_eq!(elements["wall"]["u_value"], 0.18);
+        assert_eq!(elements["ceiling"]["u_value"], 0.11);
+        assert_eq!(elements["floor"]["u_value"], 0.13);
+
+        for element in elements.as_object().unwrap().values() {
+            assert!(element.get("thermal_resistance_construction").is_none());
+            // And the resistance of the unheated space is left as the assessor declared it. It
+            // describes the space beyond the element rather than the dwelling's fabric, so it is
+            // inherited like the dwelling's other as-built context, the notional being the same
+            // dwelling with notional fabric rather than a different arrangement of spaces.
+            assert_eq!(element["thermal_resistance_unconditioned_space"], 0.5);
+        }
+    }
+
     #[rstest]
     fn test_edit_party_walls_removes_party_wall_lining_type(mut test_input: InputForProcessing) {
         // Given an actual building with an unfilled_sealed party wall
