@@ -20,7 +20,7 @@ use crate::future_homes_standard::ventilation::{
 use accurate::{sum::Sum2, traits::*};
 use anyhow::{anyhow, bail};
 use approx::relative_eq;
-use home_energy_model::compare_floats::max_of_2;
+use home_energy_model::compare_floats::{max_of_2, min_of_2};
 use home_energy_model::core::common::WaterSupply;
 use home_energy_model::core::energy_supply::energy_supply::EnergySupply;
 use home_energy_model::core::energy_supply::energy_supply::EnergySupplyBuilder;
@@ -43,6 +43,7 @@ use home_energy_model::corpus::{calc_htc_hlp, ColdWaterSources, HtcHlpCalculatio
 use home_energy_model::corpus::{HotWaterSource, HotWaterSourceBehaviour};
 use home_energy_model::input::{
     CustomEnergySourceFactor, EcoDesignController, WaterDistribution, WaterPipework,
+    PITCH_LIMIT_HORIZ_CEILING,
 };
 use home_energy_model::statistics::{np_interp, percentile};
 use home_energy_model::{ArcStr, ParkingLotMutex, ParkingLotRwLock};
@@ -54,6 +55,12 @@ use std::sync::{Arc, LazyLock};
 // Notional external wall U-value (W/m².K), applied to every above-ground opaque wall.
 // Below-ground basement walls reuse this via their fabric-equivalent construction resistance.
 const NOTIONAL_WALL_U_VALUE: f64 = 0.18;
+
+// How far apart two declared angles may be while still describing one plane (degrees). A window
+// and the wall holding it are measured separately, so the same plane reaches the input as values
+// differing in their last figure. A degree sits far below the separation between facades, which
+// is a right angle in every demonstration dwelling, and far above the precision of a measurement.
+const SAME_PLANE_TOLERANCE_DEGREES: f64 = 1.;
 
 const NOTIONAL_WWHRS: &str = "Notional_Inst_WWHRS";
 const NOTIONAL_HIU: &str = "notionalHIU";
@@ -410,38 +417,66 @@ fn calculate_area_diff_and_adjust_glazing_area(
     Ok(old_area - new_area)
 }
 
+/// Report whether two orientations face the same way, to within the tolerance.
+///
+/// Orientation runs from 0 to 360, so two values either side of north describe almost the same
+/// direction while differing by nearly a full turn. The shorter way round is the one that says
+/// how far apart they face.
+fn orientations_describe_one_plane(first: f64, second: f64) -> bool {
+    let difference = (first - second).abs() % 360.;
+
+    min_of_2(difference, 360. - difference) <= SAME_PLANE_TOLERANCE_DEGREES
+}
+
 /// Find all walls/roofs with same orientation and pitch as this window/rooflight.
+///
+/// The tolerance on pitch applies within a heat flow direction, not across one. The core
+/// divides roofs from walls at a pitch of exactly 60 degrees, and the notional dwelling gives
+/// each a U-value of its own, so a rooflight just under that boundary and a wall just over it
+/// describe different elements however close their pitches are. Matching them would hand the
+/// area the glazing limit removes back to an element the window does not sit in.
 fn find_walls_roofs_with_same_orientation_and_pitch(
     wall_roofs: &IndexMap<ArcStr, Value>,
-    window_rooflight_element: &Value,
+    window_rooflight: &Value,
+    name: ArcStr,
 ) -> anyhow::Result<IndexMap<ArcStr, Value>> {
-    let window_rooflight_orientation = window_rooflight_element
+    let orientation = window_rooflight
         .get("orientation360")
         .and_then(Value::as_f64)
-        .ok_or_else(|| anyhow!("Orientation field not found or not a float"))?;
-    let window_rooflight_pitch = window_rooflight_element
+        .ok_or_else(|| json_error("Orientation field not found or not a float"))?;
+    let pitch = window_rooflight
         .get("pitch")
         .and_then(Value::as_f64)
-        .ok_or_else(|| anyhow!("Pitch field not found or not a float"))?;
+        .ok_or_else(|| json_error("Pitch field not found or not a float"))?;
+    let rooflight_pitch_class = pitch_class(pitch);
 
-    let same_orientation: IndexMap<ArcStr, Value> = wall_roofs
-        .iter()
-        .filter(|(_, v)| {
-            let orientation = v.get("orientation360").and_then(Value::as_f64);
-            let pitch = v.get("pitch").and_then(Value::as_f64);
+    let mut same_orientation: IndexMap<ArcStr, Value> = IndexMap::new();
 
-            (orientation, pitch)
-                == (
-                    Some(window_rooflight_orientation),
-                    Some(window_rooflight_pitch),
-                )
-        })
-        .map(|(k, v)| (k.clone(), v.clone()))
-        .collect();
+    for (k, v) in wall_roofs {
+        let wall_roof_orientation = v
+            .get("orientation360")
+            .and_then(Value::as_f64)
+            .ok_or_else(|| json_error("Orientation field not found or not a float"))?;
+        let wall_roof_pitch = v
+            .get("pitch")
+            .and_then(Value::as_f64)
+            .ok_or_else(|| json_error("Pitch field not found or not a float"))?;
+
+        if orientations_describe_one_plane(wall_roof_orientation, orientation)
+            && (wall_roof_pitch - pitch).abs() <= SAME_PLANE_TOLERANCE_DEGREES
+            && pitch_class(wall_roof_pitch) == rooflight_pitch_class
+        {
+            same_orientation.insert(k.clone(), v.clone());
+        }
+    }
 
     if same_orientation.is_empty() {
         bail!(
-            "There are no walls/roofs with the same orientation and pitch as the window/rooflight"
+            "'{name}' faces orientation {orientation} at pitch {pitch}, and no wall or roof \
+             faces within {SAME_PLANE_TOLERANCE_DEGREES} degree of it on the same side of \
+             the {PITCH_LIMIT_HORIZ_CEILING} degree boundary between roofs and walls. Every \
+             window and rooflight sits in a wall or roof, which takes back the area the \
+             glazing limit removes from it."
         );
     }
 
@@ -561,18 +596,19 @@ fn edit_glazing_for_glazing_limit(
         //       To do this, we may need to capture a sample input that induces this to happen in the Python, and request
         //       upstream for how to deal with this.
 
-        for (building_element_reference, window_rooflight_element) in windows_rooflight {
+        for (name, window_rooflight) in windows_rooflight {
             let area_diff = calculate_area_diff_and_adjust_glazing_area(
                 input,
                 linear_reduction_factor,
-                &window_rooflight_element,
-                &building_element_reference,
+                &window_rooflight,
+                &name,
                 ventilation_zone_base_height,
             )?;
 
             let same_orientation = find_walls_roofs_with_same_orientation_and_pitch(
                 &walls_roofs,
-                &window_rooflight_element,
+                &window_rooflight,
+                name,
             )?;
 
             let mut area_sum = Sum2::zero();
@@ -2217,7 +2253,7 @@ mod tests {
     }
 
     #[rstest]
-    fn test_edit_thermal_bridgings(mut test_input: InputForProcessing) {
+    fn test_edit_thermal_bridging(mut test_input: InputForProcessing) {
         let test_input = test_input.borrow_mut();
 
         edit_thermal_bridging(test_input).unwrap();
@@ -2259,6 +2295,25 @@ mod tests {
                 panic!("Unknown thermal bridging type '{bridging_type}' encountered");
             }
         }
+    }
+
+    #[test]
+    fn test_a_window_matches_a_wall_measured_to_a_different_fraction() {
+        // Given a wall and the window it holds, each angle measured separately so that the two
+        // descriptions of one plane differ in their last figure
+        let walls_roofs = indexmap! {"wall 0".into() => json!({"orientation360": 137.4, "pitch": 90.0, "area": 10.0})};
+        let window = json!({"orientation360": 137.5, "pitch": 90.2});
+
+        // When the walls holding the window are sought
+        let matched = find_walls_roofs_with_same_orientation_and_pitch(
+            &walls_roofs,
+            &window,
+            "window 0".into(),
+        )
+        .unwrap();
+
+        // Then the wall is found, an assessment not turning on the last figure of a measurement
+        assert_eq!(json!(matched["wall 0"]), walls_roofs["wall 0"]);
     }
 
     #[rstest]
