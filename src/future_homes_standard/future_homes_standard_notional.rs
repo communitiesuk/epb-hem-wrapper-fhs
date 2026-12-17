@@ -648,6 +648,11 @@ pub(crate) fn edit_ground_floors(input: &mut InputForProcessing) -> anyhow::Resu
                 "thermal_resist_walls_base".into(),
                 thermal_resist_walls_base_notional.into(),
             );
+            // The wall this describes has just been given the notional construction,
+            // so a U-value declared for the actual dwelling's wall no longer describes
+            // it. Nothing derives a notional one: the compliance report reads the
+            // assessor's input, and the notional is not assessed against it.
+            building_element.remove("u_value_basement_wall");
         }
         if is_unheated_basement {
             building_element.insert("thermal_transm_walls".into(), NOTIONAL_WALL_U_VALUE.into());
@@ -2104,6 +2109,41 @@ mod tests {
         assert!(element.get("vents_open_during_airtightness_test").is_none());
         // And the vent opening area is untouched, being ordinary suspended-floor geometry
         assert_eq!(element["area_per_perimeter_vent"], 0.003);
+    }
+
+    #[test]
+    fn test_edit_ground_floors_drops_declared_basement_wall_uvalue() {
+        // Given a heated basement carrying the U-value the actual dwelling declared for the
+        // compliance report. Only a heated basement can carry one: an unheated basement wall
+        // sits outside the heated envelope, so the input is not offered there and the schema
+        // rejects it, which is why no unheated case appears here.
+        let input_json = json!({
+            "Zone": {
+                "z": {
+                    "BuildingElement": {
+                        "heated_basement": {
+                            "type": "BuildingElementGround",
+                            "floor_type": "Heated_basement",
+                            "thermal_resist_walls_base": 0.5,
+                            "u_value_basement_wall": 0.203,
+                        }
+                    }
+                }
+            }
+        });
+        let mut input = InputForProcessing { input: input_json };
+
+        // When the notional ground specification is applied
+        edit_ground_floors(&mut input).unwrap();
+
+        // Then the declared value is gone: the wall it described has just been given the
+        // notional construction, so the actual dwelling's figure describes a different wall,
+        // and no notional one is derived to replace it
+        let elements = &input.input["Zone"]["z"]["BuildingElement"];
+
+        assert!(elements["heated_basement"]
+            .get("u_value_basement_wall")
+            .is_none());
     }
 
     #[rstest]
