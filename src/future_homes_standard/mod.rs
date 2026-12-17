@@ -46,6 +46,7 @@ pub(crate) mod smart_air_brick_validation;
 pub(crate) mod storeys_validation;
 pub(crate) mod ventilation;
 pub(crate) mod window_validation;
+pub(crate) mod wwhrs_validation;
 
 /// A HEM wrapper for all single calculations using the FHS wrapper.
 pub struct FhsIndividualCalcWrapper;
