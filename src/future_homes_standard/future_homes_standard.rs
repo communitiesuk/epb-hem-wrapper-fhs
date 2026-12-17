@@ -79,6 +79,14 @@ fn simtime() -> SimulationTime {
 pub(crate) const HW_TEMPERATURE: f64 = 52.0;
 const HW_SETPOINT_MAX: f64 = 60.0;
 
+// Heat source positions in a hot water cylinder, as fractions of its height from the base, for a
+// cylinder with a single heat source that does not declare them. The heater sits near the base so
+// that it can reheat almost the whole cylinder. The thermostat sits at one-third of the cylinder
+// height, as in the CIBSE Domestic Heating Design Guide. The notional cylinder uses the same
+// positions.
+pub(crate) const HEATER_POSITION_CYLINDER_DEFAULT: f64 = 0.1;
+pub(crate) const THERMOSTAT_POSITION_CYLINDER_DEFAULT: f64 = 0.33;
+
 // Occupant sleep+wake hours as per Part O
 const OCCUPANT_WAKING_HR: usize = 7;
 const OCCUPANT_SLEEPING_HR: usize = 23;

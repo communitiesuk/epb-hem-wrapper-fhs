@@ -1,8 +1,9 @@
 use super::future_homes_standard::{
     calc_n_occupants, calc_nbeds, calc_tfa, create_cold_water_feed_temps,
     create_hot_water_use_pattern, create_thermal_penetration, set_temp_internal_static_calcs,
-    ENERGY_SUPPLY_NAME_ELECTRICITY, HW_TEMPERATURE, LIVING_ROOM_SETPOINT_FHS,
-    REST_OF_DWELLING_SETPOINT_FHS, SIMTIME_END, SIMTIME_START, SIMTIME_STEP,
+    ENERGY_SUPPLY_NAME_ELECTRICITY, HEATER_POSITION_CYLINDER_DEFAULT, HW_TEMPERATURE,
+    LIVING_ROOM_SETPOINT_FHS, REST_OF_DWELLING_SETPOINT_FHS, SIMTIME_END, SIMTIME_START,
+    SIMTIME_STEP, THERMOSTAT_POSITION_CYLINDER_DEFAULT,
 };
 use crate::future_homes_standard::hw_events::STANDARD_BATH_SIZE;
 use crate::future_homes_standard::input::{
@@ -268,8 +269,11 @@ fn edit_party_walls(input: &mut InputForProcessing) -> anyhow::Result<()> {
         // party_wall_lining_type not allowed for filled_sealed
         building_element.shift_remove("party_wall_lining_type");
         // The notional party wall loses no heat, so the whole-element U-value it
-        // carries for the compliance report is 0. Without this the element would
-        // keep the actual dwelling's figure, which describes a different wall.
+        // carries for the compliance report is 0 rather than the actual dwelling's
+        // figure, which describes a different wall. Nothing reads the value: it is
+        // stripped from every mode in final_preprocessing before anything is written,
+        // so this keeps the notional project dict self-consistent rather than
+        // changing an output.
         building_element.insert("u_value_whole_wall".into(), 0.into());
     }
 
@@ -448,7 +452,7 @@ fn find_walls_roofs_with_same_orientation_and_pitch(
         .get("pitch")
         .and_then(Value::as_f64)
         .ok_or_else(|| json_error("Pitch field not found or not a float"))?;
-    let rooflight_pitch_class = pitch_class(pitch);
+    let window_rooflight_pitch_class = pitch_class(pitch);
 
     let mut same_orientation: IndexMap<ArcStr, Value> = IndexMap::new();
 
@@ -464,7 +468,7 @@ fn find_walls_roofs_with_same_orientation_and_pitch(
 
         if orientations_describe_one_plane(wall_roof_orientation, orientation)
             && (wall_roof_pitch - pitch).abs() <= SAME_PLANE_TOLERANCE_DEGREES
-            && pitch_class(wall_roof_pitch) == rooflight_pitch_class
+            && pitch_class(wall_roof_pitch) == window_rooflight_pitch_class
         {
             same_orientation.insert(k.clone(), v.clone());
         }
@@ -711,7 +715,7 @@ pub(crate) fn edit_ground_floors(input: &mut InputForProcessing) -> anyhow::Resu
 }
 
 /// The notional building must follow the same thermal bridges as specified in
-/// SAP10.2 Table R2
+/// SAP 10.3 Table R2
 ///
 /// TODO (from Python) - how to deal with ThermalBridging when lengths are not specified?
 pub(crate) fn edit_thermal_bridging(input: &mut InputForProcessing) -> anyhow::Result<()> {
@@ -1081,7 +1085,7 @@ fn replace_space_heating_system(
             "emitters": [{"wet_emitter_type": "radiator", "frac_convective": 0.7, "c": c, "n": n}],
             "temp_diff_emit_dsgn": temp_diff_emit_dsgn,
             "variable_flow": false,
-            "HeatSource": {"name": heat_source_name, "temp_flow_limit_upper": 55.0},
+            "HeatSource": {"name": heat_source_name},
             "ecodesign_controller": eco_design_controller,
             "Control": HEATING_PATTERN,
             "design_flow_temp": design_flow_temp,
@@ -1281,6 +1285,7 @@ fn calc_daily_hw_demand(
 
     let nbeds = calc_nbeds(input)?;
     let number_of_occupants = calc_n_occupants(total_floor_area, nbeds)?;
+    // Builds input["Events"], which the map below reads: Events is not an input
     create_hot_water_use_pattern(
         input,
         total_floor_area,
@@ -1412,10 +1417,9 @@ fn edit_storagetank(
         "ColdWaterSource": cold_water_source_type,
             "HeatSource": {
                 NOTIONAL_HP: {
-                    "heater_position": 0.1,
+                    "heater_position": HEATER_POSITION_CYLINDER_DEFAULT,
                     "name": NOTIONAL_HP,
-                    "temp_flow_limit_upper": 60,
-                    "thermostat_position": 0.1,
+                    "thermostat_position": THERMOSTAT_POSITION_CYLINDER_DEFAULT,
                     "type": "HeatSourceWet"
                 }
             },
@@ -2316,6 +2320,143 @@ mod tests {
         assert_eq!(json!(matched["wall 0"]), walls_roofs["wall 0"]);
     }
 
+    #[test]
+    fn test_a_window_does_not_match_a_wall_on_another_facade() {
+        // Given a wall facing a different way by more than the tolerance
+        let walls_roofs = indexmap! {"wall 0".into() => json!({"orientation360": 140.0, "pitch": 90.0, "area": 10.0})};
+        let window = json!({"orientation360": 137.5, "pitch": 90.0});
+
+        // When the walls holding the window are sought, then it is reported rather than being
+        // given to whichever wall happens to be nearest, which would move the area silently
+        let result = find_walls_roofs_with_same_orientation_and_pitch(
+            &walls_roofs,
+            &window,
+            "window 0".into(),
+        );
+
+        // And the message names the window and the angles it faces
+        let error_message = result.unwrap_err().to_string();
+
+        assert!(error_message.contains("'window 0'"));
+        assert!(error_message.contains("orientation 137.5"));
+        assert!(error_message.contains("pitch 90"));
+    }
+
+    #[test]
+    fn test_a_rooflight_does_not_match_a_wall_across_the_roof_boundary() {
+        // Given a rooflight just inside the roof side of the boundary the core draws at 60
+        // degrees, and a wall just outside it, less than the tolerance apart in pitch
+        let walls_roofs = indexmap! {"wall 0".into() => json!({"orientation360": 180.0, "pitch": 60.4, "area": 10.0})};
+        let rooflight = json!({"orientation360": 180.0, "pitch": 59.6});
+
+        // When the elements holding the rooflight are sought, then the wall is not offered:
+        // the notional dwelling gives a roof and a wall U-values of their own, so matching
+        // across the boundary would hand the area the glazing limit removes to the wrong one
+        let result = find_walls_roofs_with_same_orientation_and_pitch(
+            &walls_roofs,
+            &rooflight,
+            "rooflight 0".into(),
+        );
+
+        // And the message says which boundary was not crossed
+        let error_message = result.unwrap_err().to_string();
+
+        assert!(error_message.contains("'rooflight 0'"));
+        assert!(error_message.contains("60 degree boundary between roofs and walls"));
+    }
+
+    #[test]
+    fn test_a_rooflight_matches_a_roof_measured_to_a_different_fraction() {
+        // Given a roof and the rooflight it holds, both on the roof side of the boundary and
+        // measured separately so that the two descriptions of one plane differ
+        let walls_roofs = indexmap! {"roof 0".into() => json!({"orientation360": 180.0, "pitch": 59.2, "area": 10.0})};
+        let rooflight = json!({"orientation360": 180.0, "pitch": 59.6});
+
+        // When the elements holding the rooflight are sought
+        let matched = find_walls_roofs_with_same_orientation_and_pitch(
+            &walls_roofs,
+            &rooflight,
+            "rooflight 0".into(),
+        )
+        .unwrap();
+
+        // Then the roof is found: the tolerance still applies within a heat flow direction
+        assert_eq!(json!(matched["roof 0"]), walls_roofs["roof 0"]);
+    }
+
+    #[test]
+    fn test_a_window_matches_a_wall_across_north() {
+        // Given a wall and window either side of north, a tenth of a degree apart in the
+        // direction they face but nearly a full turn apart as declared
+        let walls_roofs = indexmap! {"wall 0".into() => json!({"orientation360": 359.95, "pitch": 90.0, "area": 10.0})};
+        let window = json!({"orientation360": 0.05, "pitch": 90.0});
+
+        // When the walls holding the window are sought
+        let matched = find_walls_roofs_with_same_orientation_and_pitch(
+            &walls_roofs,
+            &window,
+            "window 0".into(),
+        )
+        .unwrap();
+
+        // Then the wall is found: the shorter way round says how far apart they face
+        assert_eq!(json!(matched["wall 0"]), walls_roofs["wall 0"]);
+    }
+
+    #[test]
+    fn test_a_window_matches_a_wall_a_tenth_inside_the_tolerance() {
+        // Given a wall nine tenths of a degree from the window in each angle, the far side of
+        // the tolerance from the measurements a fraction apart that it is there to admit
+        let walls_roofs = indexmap! {"wall 0".into() => json!({"orientation360": 180.0, "pitch": 90.0, "area": 10.0})};
+        let window = json!({"orientation360": 180.9, "pitch": 90.9});
+
+        // When the walls holding the window are sought
+        let matched = find_walls_roofs_with_same_orientation_and_pitch(
+            &walls_roofs,
+            &window,
+            "window 0".into(),
+        )
+        .unwrap();
+
+        // Then the wall is found, the tolerance holding to the degree it states
+        assert_eq!(json!(matched["wall 0"]), walls_roofs["wall 0"]);
+    }
+
+    #[test]
+    fn test_a_window_does_not_match_a_wall_a_tenth_outside_the_tolerance() {
+        // Given a wall facing a tenth of a degree further round than the tolerance admits
+        let walls_roofs = indexmap! {"wall 0".into() => json!({"orientation360": 180.0, "pitch": 90.0, "area": 10.0})};
+        let window = json!({"orientation360": 181.1, "pitch": 90.0});
+
+        // When the walls holding the window are sought, then it is reported: a degree is the
+        // width of a measurement, and a facade is a right angle from its neighbour
+        let result = find_walls_roofs_with_same_orientation_and_pitch(
+            &walls_roofs,
+            &window,
+            "window 0".into(),
+        );
+
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_a_window_does_not_match_a_wall_tilted_outside_the_tolerance() {
+        // Given a wall tilted a tenth of a degree further from the window than the tolerance
+        // admits, both of them walls by the boundary the core draws at 60 degrees
+        let walls_roofs = indexmap! {"wall 0".into() => json!({"orientation360": 180.0, "pitch": 90.0, "area": 10.0})};
+        let window = json!({"orientation360": 180.0, "pitch": 91.1});
+
+        // When the walls holding the window are sought, then it is reported: the tolerance on
+        // pitch is the same degree as the tolerance on orientation
+        let result = find_walls_roofs_with_same_orientation_and_pitch(
+            &walls_roofs,
+            &window,
+            "window 0".into(),
+        );
+
+        assert!(result.is_err());
+    }
+
     #[rstest]
     fn test_calculate_area_diff_and_adjust_glazing_area_scales_openable_geometry(
         mut test_input: InputForProcessing,
@@ -3080,8 +3221,7 @@ mod tests {
                     "notional_HP": {
                         "heater_position": 0.1,
                         "name": "notional_HP",
-                        "temp_flow_limit_upper": 60,
-                        "thermostat_position": 0.1,
+                        "thermostat_position": 0.33,
                         "type": "HeatSourceWet"
                     }
                 },
@@ -4214,8 +4354,7 @@ mod tests {
                     "notional_HP": {
                         "heater_position": 0.1,
                         "name": "notional_HP",
-                        "temp_flow_limit_upper": 60,
-                        "thermostat_position": 0.1,
+                        "thermostat_position": 0.33,
                         "type": "HeatSourceWet",
                     }
                 },
@@ -4262,7 +4401,7 @@ mod tests {
                     ],
                     "temp_diff_emit_dsgn": 5,
                     "variable_flow": false,
-                    "HeatSource": {"name": "notional_HP", "temp_flow_limit_upper": 55.0},
+                    "HeatSource": {"name": "notional_HP"},
                     "ecodesign_controller": {
                         "ecodesign_control_class": 2,
                         "max_outdoor_temp": 20,
@@ -4413,7 +4552,7 @@ mod tests {
                     ],
                     "temp_diff_emit_dsgn": 20,
                     "variable_flow": false,
-                    "HeatSource": {"name": "notionalHIU", "temp_flow_limit_upper": 55.0},
+                    "HeatSource": {"name": "notionalHIU"},
                     "ecodesign_controller": {"ecodesign_control_class": 1},
                     "Control": "HeatingPattern_Null",
                     "design_flow_temp": 55,
@@ -4550,7 +4689,7 @@ mod tests {
                     ],
                     "temp_diff_emit_dsgn": 20,
                     "variable_flow": false,
-                    "HeatSource": {"name": "notionalHIU", "temp_flow_limit_upper": 55.0},
+                    "HeatSource": {"name": "notionalHIU"},
                     "ecodesign_controller": {"ecodesign_control_class": 1},
                     "Control": "HeatingPattern_Null",
                     "design_flow_temp": 55,
