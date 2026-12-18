@@ -13,6 +13,15 @@ pub(crate) mod part_f {
         flow_rate_in_litres_per_second * SECONDS_PER_HOUR as f64 / LITRES_PER_CUBIC_METRE as f64
     }
 
+    /// True when value meets minimum, treating values within tolerance of it as meeting it.
+    ///
+    /// Both operands are independently computed, typically unit conversions of the same quantity
+    /// by different routes, so a design exactly at the minimum can land one unit in the last place
+    /// below it.
+    pub(crate) fn at_least(value: f64, minimum: f64) -> bool {
+        value >= minimum || relative_eq!(value, minimum, max_relative = 1e-9)
+    }
+
     pub fn minimum_whole_dwelling_ventilation_rate_continuous(
         total_floor_area: f64,
         bedrooms: usize,
@@ -103,10 +112,10 @@ pub(crate) mod part_f {
         bedrooms: usize,
     ) -> anyhow::Result<bool> {
         let total_design_flow = total_design_flow_from_vents(&vents)?;
-
         let min_ventilation =
             minimum_whole_dwelling_ventilation_rate_continuous(total_floor_area, bedrooms);
-        Ok(total_design_flow >= min_ventilation)
+
+        Ok(at_least(total_design_flow, min_ventilation))
     }
 
     fn sufficient_whole_dwelling_ventilation_rate_intermittent(
@@ -121,7 +130,8 @@ pub(crate) mod part_f {
             utility_rooms,
             is_kitchen_vent_external,
         );
-        Ok(total_design_flow >= min_ventilation)
+
+        Ok(at_least(total_design_flow, min_ventilation))
     }
 
     fn sufficient_background_ventilation_area_continuous(
@@ -130,7 +140,8 @@ pub(crate) mod part_f {
     ) -> anyhow::Result<bool> {
         let total_vent_area = total_vent_area_from_vents(vents)?;
         let min_area = minimum_background_ventilation_area_continuous(habitable_rooms);
-        Ok(total_vent_area >= min_area)
+
+        Ok(at_least(total_vent_area, min_area))
     }
 
     fn sufficient_background_vent_count_continuous(vents: &[&JsonValue], bedrooms: usize) -> bool {
@@ -146,7 +157,8 @@ pub(crate) mod part_f {
         let total_vent_area = total_vent_area_from_vents(vents)?;
         let min_area =
             minimum_background_ventilation_area_intermittent(habitable_rooms, bathrooms, storeys);
-        Ok(total_vent_area >= min_area)
+
+        Ok(at_least(total_vent_area, min_area))
     }
 
     fn sufficient_mev_count(vents: &[&JsonValue], wet_rooms: usize) -> bool {
@@ -164,7 +176,7 @@ pub(crate) mod part_f {
 
         Ok(vent_flow_rates
             .into_iter()
-            .any(|rate| rate >= min_flow_rate_m3hr))
+            .any(|rate| at_least(rate, min_flow_rate_m3hr)))
     }
 
     fn sufficient_background_vent_count_intermittent(
@@ -401,8 +413,7 @@ pub(crate) mod part_f {
             .and_then(JsonValue::as_f64)
             .ok_or_else(|| anyhow!("test_result provided as a number is expected for Leaks"))?;
 
-        Ok(test_result >= min_air_permeability
-            || relative_eq!(test_result, min_air_permeability, max_relative = 1e-9))
+        Ok(at_least(test_result, min_air_permeability))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -601,6 +612,22 @@ mod tests {
         let minimum_vent_count = part_f::minimum_background_vent_count_continuous(bedrooms);
 
         assert_eq!(7, minimum_vent_count);
+    }
+
+    #[test]
+    fn test_value_above_minimum_meets_it() {
+        assert!(part_f::at_least(68.5, 68.4));
+    }
+
+    #[test]
+    fn test_value_one_ulp_below_minimum_meets_it() {
+        // 19 l/s converted as 19 / 1000 * 3600 rather than 19 * 3600 / 1000
+        assert!(part_f::at_least(68.39999999999999, 68.4));
+    }
+
+    #[test]
+    fn test_value_clearly_below_minimum_does_not_meet_it() {
+        assert!(!part_f::at_least(68.3, 68.4));
     }
 
     // test_does_not_raise_if_sufficient_continuous_MEV_and_background_vents
