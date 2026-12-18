@@ -107,11 +107,11 @@ pub(crate) mod part_f {
     }
 
     pub(crate) fn sufficient_whole_dwelling_ventilation_rate_continuous(
-        vents: Vec<&JsonValue>,
+        vents: &[&JsonValue],
         total_floor_area: f64,
         bedrooms: usize,
     ) -> anyhow::Result<bool> {
-        let total_design_flow = total_design_flow_from_vents(&vents)?;
+        let total_design_flow = total_design_flow_from_vents(vents)?;
         let min_ventilation =
             minimum_whole_dwelling_ventilation_rate_continuous(total_floor_area, bedrooms);
 
@@ -135,7 +135,7 @@ pub(crate) mod part_f {
     }
 
     pub(crate) fn sufficient_background_ventilation_area_continuous(
-        vents: &Vec<&JsonValue>,
+        vents: &[&JsonValue],
         habitable_rooms: usize,
     ) -> anyhow::Result<bool> {
         let total_vent_area = total_vent_area_from_vents(vents)?;
@@ -149,7 +149,7 @@ pub(crate) mod part_f {
     }
 
     pub(crate) fn sufficient_background_ventilation_area_intermittent(
-        vents: &Vec<&JsonValue>,
+        vents: &[&JsonValue],
         habitable_rooms: usize,
         bathrooms: usize,
         storeys: usize,
@@ -208,8 +208,8 @@ pub(crate) mod part_f {
 
     #[allow(clippy::too_many_arguments)]
     fn validate_intermittent_vents(
-        intermittent_mev_vents: Vec<&JsonValue>,
-        background_vents: &Vec<&JsonValue>,
+        intermittent_mev_vents: &[&JsonValue],
+        background_vents: &[&JsonValue],
         habitable_rooms: usize,
         wet_rooms: usize,
         bathrooms: usize,
@@ -225,14 +225,14 @@ pub(crate) mod part_f {
             storeys,
         )?;
         let mech_compliant = sufficient_whole_dwelling_ventilation_rate_intermittent(
-            &intermittent_mev_vents,
+            intermittent_mev_vents,
             bathrooms,
             utility_rooms,
             is_kitchen_vent_external,
         )?;
-        let mev_count_compliant = sufficient_mev_count(&intermittent_mev_vents, wet_rooms);
+        let mev_count_compliant = sufficient_mev_count(intermittent_mev_vents, wet_rooms);
         let large_compliant =
-            sufficient_large_imev(&intermittent_mev_vents, is_kitchen_vent_external)?;
+            sufficient_large_imev(intermittent_mev_vents, is_kitchen_vent_external)?;
         let background_count_compliant =
             sufficient_background_vent_count_intermittent(background_vents, bedrooms);
 
@@ -275,9 +275,9 @@ pub(crate) mod part_f {
     #[allow(clippy::too_many_arguments)]
     fn validate_continuous_vents(
         mvhr_vents: &[&JsonValue],
-        centralised_mev_vents: &Vec<&JsonValue>,
-        decentralised_mev_vents: &Vec<&JsonValue>,
-        background_vents: &Vec<&JsonValue>,
+        centralised_mev_vents: &[&JsonValue],
+        decentralised_mev_vents: &[&JsonValue],
+        background_vents: &[&JsonValue],
         total_floor_area: f64,
         bedrooms: usize,
         habitable_rooms: usize,
@@ -285,8 +285,7 @@ pub(crate) mod part_f {
     ) -> anyhow::Result<Vec<String>> {
         let mut all_errors: Vec<String> = Default::default();
 
-        let mut continuous_mev_vents = centralised_mev_vents.clone();
-        continuous_mev_vents.append(&mut decentralised_mev_vents.clone());
+        let continuous_mev_vents = [centralised_mev_vents, decentralised_mev_vents].concat();
 
         // Pathway specific checks for continuous MEV and MVHR systems
         let mut continuous_mev_errors: Vec<String> = Default::default();
@@ -323,13 +322,8 @@ pub(crate) mod part_f {
         }
 
         // Whole dwelling mechanical extract rate validation always applies
-        let whole_building_vents = {
-            let mut whole_building_vents = continuous_mev_vents.clone();
-            whole_building_vents.append(&mut mvhr_vents.to_vec());
-            whole_building_vents
-        };
         let mech_compliant = sufficient_whole_dwelling_ventilation_rate_continuous(
-            whole_building_vents,
+            &[&continuous_mev_vents, mvhr_vents].concat(),
             total_floor_area,
             bedrooms,
         )?;
@@ -342,8 +336,8 @@ pub(crate) mod part_f {
 
     fn validate_continuous_mev_vents(
         centralised_mev_vents: &[&JsonValue],
-        decentralised_mev_vents: &Vec<&JsonValue>,
-        background_vents: &Vec<&JsonValue>,
+        decentralised_mev_vents: &[&JsonValue],
+        background_vents: &[&JsonValue],
         bedrooms: usize,
         habitable_rooms: usize,
         wet_rooms: usize,
@@ -476,7 +470,7 @@ pub(crate) mod part_f {
         let mut intermittent_errors: Vec<String> = Default::default();
         if has_intermittent_vents {
             intermittent_errors = validate_intermittent_vents(
-                intermittent_mev_vents,
+                &intermittent_mev_vents,
                 &background_vents,
                 habitable_rooms,
                 wet_rooms,
@@ -651,7 +645,7 @@ mod tests {
             let vents = json!({"design_outdoor_air_flow_rate": 68.39999999999999});
 
             assert!(
-                part_f::sufficient_whole_dwelling_ventilation_rate_continuous(vec![&vents], 50., 1)
+                part_f::sufficient_whole_dwelling_ventilation_rate_continuous(&[&vents], 50., 1)
                     .unwrap()
             );
         }
@@ -694,8 +688,7 @@ mod tests {
             let vents = json!({"area_cm2": 79.99999999999999});
 
             assert!(
-                part_f::sufficient_background_ventilation_area_continuous(&vec![&vents], 2)
-                    .unwrap()
+                part_f::sufficient_background_ventilation_area_continuous(&[&vents], 2).unwrap()
             );
         }
 
@@ -705,7 +698,7 @@ mod tests {
             let vents = json!({"area_cm2": 339.99999999999994});
 
             assert!(part_f::sufficient_background_ventilation_area_intermittent(
-                &vec![&vents],
+                &[&vents],
                 2,
                 1,
                 1
