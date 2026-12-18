@@ -106,7 +106,7 @@ pub(crate) mod part_f {
         Ok(design_outdoor_air_flow_rate_sum.sum())
     }
 
-    fn sufficient_whole_dwelling_ventilation_rate_continuous(
+    pub(crate) fn sufficient_whole_dwelling_ventilation_rate_continuous(
         vents: Vec<&JsonValue>,
         total_floor_area: f64,
         bedrooms: usize,
@@ -118,7 +118,7 @@ pub(crate) mod part_f {
         Ok(at_least(total_design_flow, min_ventilation))
     }
 
-    fn sufficient_whole_dwelling_ventilation_rate_intermittent(
+    pub(crate) fn sufficient_whole_dwelling_ventilation_rate_intermittent(
         vents: &[&JsonValue],
         bathrooms: usize,
         utility_rooms: usize,
@@ -134,7 +134,7 @@ pub(crate) mod part_f {
         Ok(at_least(total_design_flow, min_ventilation))
     }
 
-    fn sufficient_background_ventilation_area_continuous(
+    pub(crate) fn sufficient_background_ventilation_area_continuous(
         vents: &Vec<&JsonValue>,
         habitable_rooms: usize,
     ) -> anyhow::Result<bool> {
@@ -148,7 +148,7 @@ pub(crate) mod part_f {
         vents.len() >= minimum_background_vent_count_continuous(bedrooms)
     }
 
-    fn sufficient_background_ventilation_area_intermittent(
+    pub(crate) fn sufficient_background_ventilation_area_intermittent(
         vents: &Vec<&JsonValue>,
         habitable_rooms: usize,
         bathrooms: usize,
@@ -165,7 +165,7 @@ pub(crate) mod part_f {
         vents.len() >= wet_rooms
     }
 
-    fn sufficient_large_imev(
+    pub(crate) fn sufficient_large_imev(
         vents: &[&JsonValue],
         is_kitchen_vent_external: bool,
     ) -> anyhow::Result<bool> {
@@ -399,7 +399,7 @@ pub(crate) mod part_f {
         }
     }
 
-    fn sufficient_air_permeability(leaks: &JsonValue) -> anyhow::Result<bool> {
+    pub(crate) fn sufficient_air_permeability(leaks: &JsonValue) -> anyhow::Result<bool> {
         let min_air_permeability = min_air_permeability_by_test_pressure(
             leaks
                 .get("test_pressure")
@@ -614,20 +614,111 @@ mod tests {
         assert_eq!(7, minimum_vent_count);
     }
 
-    #[test]
-    fn test_value_above_minimum_meets_it() {
-        assert!(part_f::at_least(68.5, 68.4));
+    mod test_at_least {
+        use crate::future_homes_standard::part_f_validation::part_f;
+
+        #[test]
+        fn test_value_above_minimum_meets_it() {
+            assert!(part_f::at_least(68.5, 68.4));
+        }
+
+        #[test]
+        fn test_value_one_ulp_below_minimum_meets_it() {
+            // 19 l/s converted as 19 / 1000 * 3600 rather than 19 * 3600 / 1000
+            assert!(part_f::at_least(68.39999999999999, 68.4));
+        }
+
+        #[test]
+        fn test_value_clearly_below_minimum_does_not_meet_it() {
+            assert!(!part_f::at_least(68.3, 68.4));
+        }
     }
 
-    #[test]
-    fn test_value_one_ulp_below_minimum_meets_it() {
-        // 19 l/s converted as 19 / 1000 * 3600 rather than 19 * 3600 / 1000
-        assert!(part_f::at_least(68.39999999999999, 68.4));
-    }
+    ///Each check accepts a value one unit in the last place below its minimum.
+    ///
+    /// An exactly compliant design can reach the wrapper that way because its values are calculated
+    /// in the designer's software, by arithmetic the wrapper cannot see. 19 l/s converted as
+    /// 19 / 1000 * 3600 gives 68.39999999999999 m3/hr; a vent measured as 0.7 m by 0.1 m gives
+    /// 699.9999999999999 cm2; an air permeability of 3.3 / 1.1 gives 2.9999999999999996. The values
+    /// below are each minimum less one unit in the last place, whichever route produces them.
+    mod test_sufficiency_checks_at_minimum {
+        use super::*;
 
-    #[test]
-    fn test_value_clearly_below_minimum_does_not_meet_it() {
-        assert!(!part_f::at_least(68.3, 68.4));
+        #[test]
+        fn test_continuous_rate() {
+            // 1 bedroom: 13 + 6 = 19 l/s = 68.4 m3/hr
+            let vents = json!({"design_outdoor_air_flow_rate": 68.39999999999999});
+
+            assert!(
+                part_f::sufficient_whole_dwelling_ventilation_rate_continuous(vec![&vents], 50., 1)
+                    .unwrap()
+            );
+        }
+
+        #[test]
+        fn test_intermittent_rate() {
+            // 1 bathroom * 15 + 30 (external kitchen) = 45 l/s = 162 m3/hr
+            let vents = json!({"design_outdoor_air_flow_rate": 161.99999999999997});
+
+            assert!(
+                part_f::sufficient_whole_dwelling_ventilation_rate_intermittent(
+                    &[&vents],
+                    1,
+                    0,
+                    true
+                )
+                .unwrap()
+            );
+        }
+
+        #[test]
+        fn test_large_imev_external_kitchen() {
+            // 30 l/s = 108 m3/hr
+            let vents = json!({"design_outdoor_air_flow_rate": 107.99999999999999});
+
+            assert!(part_f::sufficient_large_imev(&[&vents], true).unwrap());
+        }
+
+        #[test]
+        fn test_large_imev_internal_kitchen() {
+            // 60 l/s = 216 m3/hr
+            let vents = json!({"design_outdoor_air_flow_rate": 215.99999999999997});
+
+            assert!(part_f::sufficient_large_imev(&[&vents], false).unwrap());
+        }
+
+        #[test]
+        fn test_background_area_continuous() {
+            // 2 habitable rooms * 40 = 80 cm2
+            let vents = json!({"area_cm2": 79.99999999999999});
+
+            assert!(
+                part_f::sufficient_background_ventilation_area_continuous(&vec![&vents], 2)
+                    .unwrap()
+            );
+        }
+
+        #[test]
+        fn test_background_area_intermittent() {
+            // Single storey: 2 habitable rooms * 100 + 1 bathroom * 40 + 100 (kitchen) = 340 cm2
+            let vents = json!({"area_cm2": 339.99999999999994});
+
+            assert!(part_f::sufficient_background_ventilation_area_intermittent(
+                &vec![&vents],
+                2,
+                1,
+                1
+            )
+            .unwrap());
+        }
+
+        #[test]
+        fn test_air_permeability() {
+            // AP50 minimum is 3 m3/(h.m2)
+            let leaks = json!({"test_pressure": "Standard", "test_result": 2.9999999999999996});
+
+            assert!(part_f::sufficient_air_permeability(&leaks).unwrap());
+        }
     }
 
     // test_does_not_raise_if_sufficient_continuous_MEV_and_background_vents
