@@ -553,6 +553,7 @@ pub(crate) mod part_f {
 #[cfg(test)]
 mod tests {
     use crate::future_homes_standard::part_f_validation::part_f;
+    use rstest::rstest;
     use serde_json::{json, Map, Value};
 
     #[test]
@@ -719,6 +720,31 @@ mod tests {
 
             assert!(part_f::sufficient_air_permeability(&leaks).unwrap());
         }
+    }
+
+    #[rstest]
+    #[case(68.4)]
+    #[case(68.39999999999999)]
+    fn test_dwelling_at_part_f_minimum_continuous_rate_passes(#[case] rate_m3hr: f64) {
+        // Given a one-bedroom, 50 m2 dwelling whose centralised MEV delivers exactly the
+        // Part F minimum of 19 l/s, by two routes of converting 19 l/s to m3/hr
+        let ventilation = json!({
+            "MechanicalVentilation": {
+                "mev1": {
+                "vent_type": "Centralised continuous MEV",
+                "design_outdoor_air_flow_rate": rate_m3hr,
+                }
+            },
+            "Vents": (0..3).map(|i| (format!("vent{i}"), json!({"area_cm2": 60.0}))).collect::<Value>(),
+            "Leaks": {"test_pressure": "Standard", "test_result": 5.0},
+        });
+
+        // When the ventilation is validated
+        let result =
+            part_f::validate_dwelling_ventilation(&ventilation, 50., 1, 2, 2, 1, 0, 1, true);
+
+        // Then it passes whichever route produced the rate
+        assert!(result.is_ok());
     }
 
     // test_does_not_raise_if_sufficient_continuous_MEV_and_background_vents
