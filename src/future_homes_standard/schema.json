@@ -13,9 +13,6 @@
       },
       "description": "Metadata for the input file"
     },
-    "PartGcompliance": {
-      "type": "boolean"
-    },
     "PartO_active_cooling_required": {
       "type": "boolean"
     },
@@ -93,12 +90,12 @@
             ],
             "properties": {
               "start360": {
-                "type": "integer",
+                "type": "number",
                 "minimum": 0,
                 "maximum": 360
               },
               "end360": {
-                "type": "integer",
+                "type": "number",
                 "minimum": 0,
                 "maximum": 360
               },
@@ -167,12 +164,14 @@
     "ColdWaterSource": {
       "type": "object",
       "unevaluatedProperties": false,
+      "$comment": "Only the key is an input: it selects the cold water feed, which other inputs name. The wrapper sets the feed's temperatures, so the entry must be empty.",
+      "description": "Give exactly one cold water feed, 'mains water' or 'header tank', with an empty entry.",
       "properties": {
         "header tank": {
-          "type": "object"
+          "$ref": "#/$defs/ColdWaterSourceEntry"
         },
         "mains water": {
-          "type": "object"
+          "$ref": "#/$defs/ColdWaterSourceEntry"
         }
       },
       "oneOf": [
@@ -229,6 +228,58 @@
             }
           },
           "allOf": [
+            {
+              "$comment": "The fields a cylinder requires are referenced in entries of their own, beside the entry referencing the definition that declares its properties. A definition that fails contributes no annotations beyond itself, so requiring them within it reports every field of the cylinder as unexpected under unevaluatedProperties whenever one required field is absent.",
+              "if": {
+                "properties": {
+                  "type": {
+                    "const": "StorageTank"
+                  }
+                }
+              },
+              "then": {
+                "$ref": "#/$defs/TankRequired"
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "type": {
+                    "const": "SmartHotWaterTank"
+                  }
+                }
+              },
+              "then": {
+                "$ref": "#/$defs/TankRequired"
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "type": {
+                    "const": "SmartHotWaterTank"
+                  }
+                }
+              },
+              "then": {
+                "$ref": "#/$defs/SmartHotWaterTankRequired"
+              }
+            },
+            {
+              "$ref": "#/$defs/TankHeaterPositionsRequired"
+            },
+            {
+              "if": {
+                "properties": {
+                  "type": {
+                    "const": "StorageTank"
+                  }
+                }
+              },
+              "then": {
+                "$ref": "#/$defs/StorageTankThermostatPositionsRequired"
+              }
+            },
             {
               "if": {
                 "properties": {
@@ -309,29 +360,6 @@
             "then": {
               "$ref": "#/$defs/ElectricityFuelProperties"
             }
-          },
-          {
-            "if": {
-              "properties": {
-                "fuel": {
-                  "enum": [
-                    "LPG_bulk",
-                    "LPG_bottled",
-                    "LPG_condition_11F"
-                  ]
-                }
-              }
-            },
-            "then": {
-              "required": [
-                "is_export_capable"
-              ],
-              "properties": {
-                "is_export_capable": {
-                  "type": "boolean"
-                }
-              }
-            }
           }
         ]
       }
@@ -346,7 +374,6 @@
           "peak_power",
           "ventilation_strategy",
           "pitch",
-          "orientation360",
           "base_height",
           "height",
           "width",
@@ -382,7 +409,7 @@
             "maximum": 90
           },
           "orientation360": {
-            "type": "integer",
+            "type": "number",
             "minimum": 0,
             "maximum": 360
           },
@@ -424,267 +451,460 @@
               "optimised_inverter"
             ]
           }
-        }
-      }
-    },
-    "HotWaterSource": {
-      "type": "object",
-      "unevaluatedProperties": false,
-      "properties": {
-        "hw cylinder": {
-          "type": "object",
-          "unevaluatedProperties": false,
-          "required": [
-            "type"
-          ],
-          "properties": {
-            "type": {
-              "enum": [
-                "StorageTank",
-                "SmartHotWaterTank",
-                "CombiBoiler",
-                "PointOfUse",
-                "HIU",
-                "HeatBattery"
-              ]
-            }
-          },
-          "allOf": [
+        },
+        "$comment": "A flat array with no shading of its own may omit orientation360: on a horizontal surface the angle of incidence does not depend on it, and the wrapper sets it. The array's own shading is calculated relative to its orientation, so an array with any must declare it.",
+        "if": {
+          "anyOf": [
             {
-              "if": {
+              "not": {
                 "properties": {
-                  "type": {
-                    "const": "HIU"
-                  }
-                }
-              },
-              "then": {
-                "properties": {
-                  "ColdWaterSource": {
-                    "enum": [
-                      "header tank",
-                      "mains water"
-                    ]
-                  },
-                  "HeatSourceWet": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "ColdWaterSource",
-                  "HeatSourceWet"
-                ]
-              }
-            },
-            {
-              "if": {
-                "properties": {
-                  "type": {
-                    "const": "SmartHotWaterTank"
-                  }
-                }
-              },
-              "then": {
-                "$ref": "#/$defs/SmartHotWaterTank"
-              }
-            },
-            {
-              "if": {
-                "properties": {
-                  "type": {
-                    "const": "StorageTank"
-                  }
-                }
-              },
-              "then": {
-                "$ref": "#/$defs/StorageTank"
-              }
-            },
-            {
-              "if": {
-                "properties": {
-                  "type": {
-                    "const": "PointOfUse"
-                  }
-                }
-              },
-              "then": {
-                "required": [
-                  "ColdWaterSource",
-                  "efficiency",
-                  "EnergySupply"
-                ],
-                "properties": {
-                  "ColdWaterSource": {
-                    "enum": [
-                      "header tank",
-                      "mains water"
-                    ]
-                  },
-                  "efficiency": {
-                    "type": "number",
-                    "const": 1
-                  },
-                  "EnergySupply": {
-                    "type": "string"
+                  "pitch": {
+                    "const": 0
                   }
                 }
               }
             },
             {
-              "if": {
-                "properties": {
-                  "type": {
-                    "const": "CombiBoiler"
-                  }
-                }
-              },
-              "then": {
-                "required": [
-                  "ColdWaterSource",
-                  "HeatSourceWet",
-                  "separate_DHW_tests",
-                  "rejected_energy_1"
-                ],
-                "properties": {
-                  "ColdWaterSource": {
-                    "enum": [
-                      "header tank",
-                      "mains water"
-                    ]
-                  },
-                  "HeatSourceWet": {
-                    "description": "References a key (e.g., 'boiler', 'hp', 'HeatNetwork', 'hb1') in $.HeatSourceWet",
-                    "reference_to": "$.heat_source_wet",
-                    "title": "Heatsourcewet",
-                    "type": "string"
-                  },
-                  "rejected_energy_1": {
-                    "anyOf": [
-                      {
-                        "minimum": 0,
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ],
-                    "default": null,
-                    "description": "Rejected energy factor 1 for combi boiler efficiency calculations (unit: kWh)",
-                    "title": "Rejected Energy 1"
-                  },
-                  "rejected_factor_3": {
-                    "anyOf": [
-                      {
-                        "minimum": 0,
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ],
-                    "default": null,
-                    "description": "Rejected energy factor 3 for combi boiler efficiency calculations (dimensionless)",
-                    "title": "Rejected Factor 3"
-                  },
-                  "separate_DHW_tests": {
-                    "enum": [
-                      "M&L",
-                      "M&S",
-                      "M_only",
-                      "No_additional_tests"
-                    ],
-                    "description": "Type of separate domestic hot water test performed on the combi boiler (M&L, M&S, M_only, or No_additional_tests)"
-                  },
-                  "storage_loss_factor_1": {
-                    "anyOf": [
-                      {
-                        "minimum": 0,
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ],
-                    "default": null,
-                    "description": "Storage loss factor 1 for combi boiler efficiency calculations (unit: kWh/day)",
-                    "title": "Storage Loss Factor 1"
-                  },
-                  "storage_loss_factor_2": {
-                    "anyOf": [
-                      {
-                        "minimum": 0,
-                        "type": "number"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ],
-                    "default": null,
-                    "description": "Storage loss factor 2 for combi boiler efficiency calculations (dimensionless)",
-                    "title": "Storage Loss Factor 2"
-                  }
-                },
-                "if": {
-                  "anyOf": [
-                    {
-                      "properties": {
-                        "separate_DHW_tests": {
-                          "const": "M&L"
-                        }
-                      }
-                    },
-                    {
-                      "properties": {
-                        "separate_DHW_tests": {
-                          "const": "M&S"
-                        }
-                      }
-                    }
-                  ]
-                },
-                "then": {
-                  "required": [
-                    "storage_loss_factor_2",
-                    "rejected_factor_3"
-                  ]
-                },
-                "else": {
-                  "required": [
-                    "storage_loss_factor_1"
-                  ]
-                }
-              }
-            },
-            {
-              "if": {
-                "properties": {
-                  "type": {
-                    "const": "HeatBattery"
-                  }
-                }
-              },
-              "then": {
-                "required": [
-                  "ColdWaterSource",
-                  "HeatSourceWet"
-                ],
-                "properties": {
-                  "ColdWaterSource": {
-                    "enum": [
-                      "header tank",
-                      "mains water"
-                    ]
-                  },
-                  "HeatSourceWet": {
-                    "type": "string"
-                  }
+              "properties": {
+                "shading": {
+                  "minItems": 1
                 }
               }
             }
           ]
+        },
+        "then": {
+          "required": [
+            "orientation360"
+          ]
         }
       }
+    },
+    "HotWaterSource": {
+      "$comment": "The dwelling's single hot water source. The wrapper names it for the core, and every shower, bath and other hot water use draws from it.",
+      "type": "object",
+      "unevaluatedProperties": false,
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "StorageTank",
+            "SmartHotWaterTank",
+            "CombiBoiler",
+            "PointOfUse",
+            "HIU",
+            "HeatBattery"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "HIU"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "ColdWaterSource",
+              "HeatSourceWet"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "HIU"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "ColdWaterSource": {
+                "type": "string",
+                "reference_to": [
+                  "$.cold_water_source",
+                  "$.pre_heated_water_source",
+                  "$.wwhrs"
+                ]
+              },
+              "HeatSourceWet": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "$comment": "The fields a cylinder requires are referenced in entries of their own, beside the entry referencing the definition that declares its properties. A definition that fails contributes no annotations beyond itself, so requiring them within it reports every field of the cylinder as unexpected under unevaluatedProperties whenever one required field is absent.",
+          "if": {
+            "properties": {
+              "type": {
+                "const": "StorageTank"
+              }
+            }
+          },
+          "then": {
+            "$ref": "#/$defs/TankRequired"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "SmartHotWaterTank"
+              }
+            }
+          },
+          "then": {
+            "$ref": "#/$defs/TankRequired"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "SmartHotWaterTank"
+              }
+            }
+          },
+          "then": {
+            "$ref": "#/$defs/SmartHotWaterTankRequired"
+          }
+        },
+        {
+          "$comment": "A cylinder with a single heat source may omit its positions, and the wrapper then supplies them.",
+          "if": {
+            "required": [
+              "HeatSource"
+            ],
+            "properties": {
+              "type": {
+                "enum": [
+                  "StorageTank",
+                  "SmartHotWaterTank"
+                ]
+              },
+              "HeatSource": {
+                "minProperties": 2
+              }
+            }
+          },
+          "then": {
+            "$ref": "#/$defs/TankHeaterPositionsRequired"
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "HeatSource"
+            ],
+            "properties": {
+              "type": {
+                "const": "StorageTank"
+              },
+              "HeatSource": {
+                "minProperties": 2
+              }
+            }
+          },
+          "then": {
+            "$ref": "#/$defs/StorageTankThermostatPositionsRequired"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "SmartHotWaterTank"
+              }
+            }
+          },
+          "then": {
+            "$ref": "#/$defs/SmartHotWaterTank"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "StorageTank"
+              }
+            }
+          },
+          "then": {
+            "$ref": "#/$defs/StorageTank"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "PointOfUse"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "ColdWaterSource",
+              "efficiency",
+              "EnergySupply"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "PointOfUse"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "ColdWaterSource": {
+                "type": "string",
+                "reference_to": [
+                  "$.cold_water_source",
+                  "$.pre_heated_water_source",
+                  "$.wwhrs"
+                ]
+              },
+              "efficiency": {
+                "type": "number",
+                "const": 1
+              },
+              "EnergySupply": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "CombiBoiler"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "ColdWaterSource",
+              "HeatSourceWet",
+              "separate_DHW_tests",
+              "rejected_energy_1"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "CombiBoiler"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "ColdWaterSource": {
+                "type": "string",
+                "reference_to": [
+                  "$.cold_water_source",
+                  "$.pre_heated_water_source",
+                  "$.wwhrs"
+                ]
+              },
+              "HeatSourceWet": {
+                "description": "References a key (e.g., 'boiler', 'hp', 'HeatNetwork', 'hb1') in $.HeatSourceWet",
+                "reference_to": "$.heat_source_wet",
+                "title": "Heatsourcewet",
+                "type": "string"
+              },
+              "rejected_energy_1": {
+                "anyOf": [
+                  {
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Rejected energy factor 1 for combi boiler efficiency calculations (unit: kWh)",
+                "title": "Rejected Energy 1"
+              },
+              "rejected_factor_3": {
+                "anyOf": [
+                  {
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Rejected energy factor 3 for combi boiler efficiency calculations (dimensionless)",
+                "title": "Rejected Factor 3"
+              },
+              "separate_DHW_tests": {
+                "enum": [
+                  "M&L",
+                  "M&S",
+                  "M_only",
+                  "No_additional_tests"
+                ],
+                "description": "Type of separate domestic hot water test performed on the combi boiler (M&L, M&S, M_only, or No_additional_tests)"
+              },
+              "storage_loss_factor_1": {
+                "anyOf": [
+                  {
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Storage loss factor 1 for combi boiler efficiency calculations (unit: kWh/day)",
+                "title": "Storage Loss Factor 1"
+              },
+              "storage_loss_factor_2": {
+                "anyOf": [
+                  {
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Storage loss factor 2 for combi boiler efficiency calculations (dimensionless)",
+                "title": "Storage Loss Factor 2"
+              }
+            }
+          }
+        },
+        {
+          "$comment": "What the separate hot water tests require is stated in entries of their own, beside the entry declaring the combi boiler's properties, with the whole condition restated. A branch that fails contributes no annotations, so requiring these within that entry reports every field of the boiler as unexpected under unevaluatedProperties whenever one of them is absent.",
+          "if": {
+            "required": [
+              "type",
+              "separate_DHW_tests"
+            ],
+            "properties": {
+              "type": {
+                "const": "CombiBoiler"
+              }
+            },
+            "anyOf": [
+              {
+                "properties": {
+                  "separate_DHW_tests": {
+                    "const": "M&L"
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "separate_DHW_tests": {
+                    "const": "M&S"
+                  }
+                }
+              }
+            ]
+          },
+          "then": {
+            "required": [
+              "storage_loss_factor_2",
+              "rejected_factor_3"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "type",
+              "separate_DHW_tests"
+            ],
+            "properties": {
+              "type": {
+                "const": "CombiBoiler"
+              }
+            },
+            "not": {
+              "anyOf": [
+                {
+                  "properties": {
+                    "separate_DHW_tests": {
+                      "const": "M&L"
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "separate_DHW_tests": {
+                      "const": "M&S"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "then": {
+            "required": [
+              "storage_loss_factor_1"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "HeatBattery"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "ColdWaterSource",
+              "HeatSourceWet"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "HeatBattery"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "ColdWaterSource": {
+                "type": "string",
+                "reference_to": [
+                  "$.cold_water_source",
+                  "$.pre_heated_water_source",
+                  "$.wwhrs"
+                ]
+              },
+              "HeatSourceWet": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ]
     },
     "HeatSourceWet": {
       "type": "object",
@@ -771,10 +991,7 @@
                 }
               ]
             }
-          },
-          "required": [
-            "heat_network_type"
-          ]
+          }
         },
         "else": {
           "properties": {
@@ -783,7 +1000,22 @@
             }
           }
         },
+        "$comment": "The branch above states this object's properties; its required field is stated by the first entry of the allOf below. A branch that fails contributes no annotations, so a single branch holding both reports every sibling field as unexpected under unevaluatedProperties whenever the required field is absent.",
         "allOf": [
+          {
+            "if": {
+              "properties": {
+                "is_heat_network": {
+                  "const": true
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "heat_network_type"
+              ]
+            }
+          },
           {
             "if": {
               "properties": {
@@ -807,7 +1039,107 @@
                 "power_off",
                 "test_data_EN14825",
                 "time_constant_onoff_operation"
-              ],
+              ]
+            }
+          },
+          {
+            "$comment": "A modulating heat pump reads its minimum modulation rate at the lower test flow temperature of its sink: 20 °C for an air sink, 35 °C for a water or glycol sink.",
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "HeatPump"
+                },
+                "modulating_control": {
+                  "const": true
+                },
+                "sink_type": {
+                  "const": "Air"
+                }
+              },
+              "required": [
+                "type",
+                "modulating_control",
+                "sink_type"
+              ]
+            },
+            "then": {
+              "required": [
+                "min_modulation_rate_20"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "HeatPump"
+                },
+                "modulating_control": {
+                  "const": true
+                },
+                "sink_type": {
+                  "enum": [
+                    "Water",
+                    "Glycol25"
+                  ]
+                }
+              },
+              "required": [
+                "type",
+                "modulating_control",
+                "sink_type"
+              ]
+            },
+            "then": {
+              "required": [
+                "min_modulation_rate_35"
+              ]
+            }
+          },
+          {
+            "$comment": "A modulating heat pump tested at a 55 °C design flow temperature also reads its minimum modulation rate at 55 °C.",
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "HeatPump"
+                },
+                "modulating_control": {
+                  "const": true
+                },
+                "test_data_EN14825": {
+                  "contains": {
+                    "properties": {
+                      "design_flow_temp": {
+                        "const": 55
+                      }
+                    },
+                    "required": [
+                      "design_flow_temp"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "type",
+                "modulating_control",
+                "test_data_EN14825"
+              ]
+            },
+            "then": {
+              "required": [
+                "min_modulation_rate_55"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "HeatPump"
+                }
+              }
+            },
+            "then": {
               "properties": {
                 "source_type": {
                   "enum": [
@@ -839,16 +1171,19 @@
                   "type": "boolean"
                 },
                 "min_modulation_rate_20": {
+                  "description": "Minimum modulation rate at 20 °C flow temperature (dimensionless, 0-1). Required where modulating_control is true and sink_type is Air.",
                   "type": "number",
                   "minimum": 0,
                   "maximum": 1
                 },
                 "min_modulation_rate_35": {
+                  "description": "Minimum modulation rate at 35 °C flow temperature (dimensionless, 0-1). Required where modulating_control is true and sink_type is Water or Glycol25.",
                   "type": "number",
                   "minimum": 0,
                   "maximum": 1
                 },
                 "min_modulation_rate_55": {
+                  "description": "Minimum modulation rate at 55 °C flow temperature (dimensionless, 0-1). Required where modulating_control is true and test_data_EN14825 includes a design_flow_temp of 55.",
                   "type": "number",
                   "minimum": 0,
                   "maximum": 1
@@ -981,16 +1316,16 @@
                             "type": "string"
                           },
                           "efficiency_full_load": {
-                            "description": "Boiler net efficiency at full load (dimensionless, 0-1)",
+                            "description": "Boiler efficiency at full load, on a gross calorific value basis (dimensionless, 0-1)",
                             "maximum": 1,
                             "exclusiveMinimum": 0,
                             "title": "Efficiency Full Load",
                             "type": "number"
                           },
                           "efficiency_part_load": {
-                            "description": "Boiler net efficiency at part load (dimensionless, 0-1.12). Net efficiencies may exceed 1 in test data.",
+                            "description": "Boiler efficiency at part load, on a gross calorific value basis (dimensionless, 0-1). Values up to 1.03 are accepted to allow for rounding in figures converted from net-basis test data.",
                             "exclusiveMinimum": 0,
-                            "maximum": 1.12,
+                            "maximum": 1.03,
                             "title": "Efficiency Part Load",
                             "type": "number"
                           },
@@ -1031,22 +1366,17 @@
                             "title": "Rated Power",
                             "type": "number"
                           },
-                          "cost_schedule_hybrid": {
-                            "anyOf": [
-                              {
-                                "$ref": "#/$defs/BoilerCostScheduleHybrid"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ],
-                            "default": null
+                          "cost_ratio_control": {
+                            "description": "Whether the hybrid chooses between its heat pump and its boiler on which supplies heat more cheaply at the time. Where true, the unit prices of SAP 10.3 Table 12 apply: the standard electricity tariff for the heat pump, and the price of its declared fuel for the boiler. Where false, the hybrid switches on backup_ctrl_type alone.",
+                            "title": "Cost Ratio Control",
+                            "type": "boolean"
                           }
                         },
                         "required": [
                           "EnergySupply",
                           "EnergySupply_aux",
                           "boiler_location",
+                          "cost_ratio_control",
                           "efficiency_full_load",
                           "efficiency_part_load",
                           "electricity_circ_pump",
@@ -1067,6 +1397,27 @@
                   }
                 },
                 {
+                  "$comment": "A hybrid chooses between its heat pump and its boiler on the price of what each consumes. A heat pump whose source_type is HeatNetwork also buys the heat it draws from that network, at a price the wrapper does not hold, so a comparison made on its electricity alone would understate what the heat pump costs to run. source_type is the marker rather than is_heat_network, which a heat pump drawing priced electricity from a named energy supply also carries.",
+                  "if": {
+                    "properties": {
+                      "source_type": {
+                        "const": "HeatNetwork"
+                      }
+                    },
+                    "required": [
+                      "source_type"
+                    ]
+                  },
+                  "then": {
+                    "properties": {
+                      "boiler": {
+                        "not": {},
+                        "description": "Not accepted for a heat pump drawing its source heat from a heat network: the heat pump buys that heat at a price SAP 10.3 Table 12 does not give, so the cost comparison a hybrid runs on would count only its electricity and understate what it costs to run. Remove the boiler."
+                      }
+                    }
+                  }
+                },
+                {
                   "if": {
                     "properties": {
                       "source_type": {
@@ -1075,10 +1426,6 @@
                     }
                   },
                   "then": {
-                    "required": [
-                      "temp_distribution_heat_network",
-                      "EnergySupply_heat_network"
-                    ],
                     "properties": {
                       "temp_distribution_heat_network": {
                         "type": "number",
@@ -1140,10 +1487,6 @@
                     }
                   },
                   "then": {
-                    "required": [
-                      "eahp_mixed_max_temp",
-                      "eahp_mixed_min_temp"
-                    ],
                     "properties": {
                       "eahp_mixed_max_temp": {
                         "type": "number",
@@ -1204,6 +1547,7 @@
                               "minimum": -273.15
                             },
                             "air_flow_rate": {
+                              "description": "Air flow rate through the heat pump for the test condition (unit: m³/h)",
                               "type": "number",
                               "exclusiveMinimum": 0
                             },
@@ -1252,6 +1596,7 @@
                               "exclusiveMinimum": 0
                             },
                             "air_flow_rate": {
+                              "description": "Air flow rate through the heat pump for the test condition (unit: m³/h)",
                               "type": "number",
                               "exclusiveMinimum": 0
                             },
@@ -1300,7 +1645,18 @@
                 "electricity_part_load",
                 "electricity_full_load",
                 "electricity_standby"
-              ],
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "Boiler"
+                }
+              }
+            },
+            "then": {
               "properties": {
                 "EnergySupply_aux": {
                   "type": "string"
@@ -1317,7 +1673,7 @@
                 "efficiency_part_load": {
                   "type": "number",
                   "minimum": 0.1,
-                  "maximum": 1.12
+                  "maximum": 1.03
                 },
                 "boiler_location": {
                   "enum": [
@@ -1364,7 +1720,18 @@
             "then": {
               "required": [
                 "battery_type"
-              ],
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "HeatBattery"
+                }
+              }
+            },
+            "then": {
               "properties": {
                 "battery_type": {
                   "type": "string",
@@ -1384,25 +1751,7 @@
                     }
                   },
                   "then": {
-                    "$comment": "rated_charge_power is not required unconditionally: the core model offers two mutually exclusive charging configurations, and it belongs only to the direct electric one. See the conditional below.",
-                    "required": [
-                      "electricity_circ_pump",
-                      "electricity_standby",
-                      "max_rated_losses",
-                      "number_of_units",
-                      "simultaneous_charging_and_discharging",
-                      "heat_storage_kJ_per_K_above_Phase_transition",
-                      "heat_storage_kJ_per_K_below_Phase_transition",
-                      "heat_storage_kJ_per_K_during_Phase_transition",
-                      "phase_transition_temperature_upper",
-                      "phase_transition_temperature_lower",
-                      "max_temperature",
-                      "velocity_in_HEX_tube_at_1_l_per_min_m_per_s",
-                      "inlet_diameter_mm",
-                      "A",
-                      "B",
-                      "flow_rate_l_per_min"
-                    ],
+                    "$comment": "rated_charge_power is not required unconditionally: the core model offers two mutually exclusive charging configurations, and it belongs only to the direct electric one. The conditional requiring it sits among the heat source's own entries, with the battery type restated there.",
                     "properties": {
                       "electricity_circ_pump": {
                         "type": "number",
@@ -1515,7 +1864,21 @@
                               "then": {
                                 "required": [
                                   "rated_charge_power"
+                                ]
+                              }
+                            },
+                            {
+                              "if": {
+                                "required": [
+                                  "type"
                                 ],
+                                "properties": {
+                                  "type": {
+                                    "const": "DirectElectric"
+                                  }
+                                }
+                              },
+                              "then": {
                                 "properties": {
                                   "rated_charge_power": {
                                     "description": "Rated charging power of the direct electric element (unit: kW).",
@@ -1537,25 +1900,33 @@
                                 }
                               },
                               "then": {
-                                "$comment": "The charging circuit's heat exchanger and flow characteristics are given separately from the battery's own, because charging and discharging may use different pipework and a different exchanger.",
                                 "required": [
                                   "name",
-                                  "temp_flow_limit_upper",
                                   "flow_rate_charging_l_per_min",
                                   "A",
                                   "B",
                                   "velocity_in_HEX_tube_at_1_l_per_min_m_per_s",
                                   "inlet_diameter_mm"
+                                ]
+                              }
+                            },
+                            {
+                              "if": {
+                                "required": [
+                                  "type"
                                 ],
+                                "properties": {
+                                  "type": {
+                                    "const": "HeatSourceWet"
+                                  }
+                                }
+                              },
+                              "then": {
+                                "$comment": "The charging circuit's heat exchanger and flow characteristics are given separately from the battery's own, because charging and discharging may use different pipework and a different exchanger.",
                                 "properties": {
                                   "name": {
                                     "description": "Name of the HeatSourceWet that charges the battery, such as a heat pump.",
                                     "type": "string"
-                                  },
-                                  "temp_flow_limit_upper": {
-                                    "description": "Maximum flow temperature the heat source may be asked for when charging, reflecting the charging circuit's limits (unit: °C). It should exceed the battery's phase change temperature, or the battery stores only sensible heat.",
-                                    "type": "number",
-                                    "minimum": -273.15
                                   },
                                   "flow_rate_charging_l_per_min": {
                                     "description": "Flow rate through the heat exchanger when charging hydronically (unit: litre/minute).",
@@ -1589,16 +1960,13 @@
                     },
                     "allOf": [
                       {
-                        "$comment": "Mirrors the core model's own mutual-exclusivity rule, so the conflict is reported here rather than arriving from the core.",
+                        "$comment": "Mirrors the core model's own mutual-exclusivity rule, so the conflict is reported here rather than arriving from the core. The fields each charging configuration requires are stated at the level of the battery type.",
                         "if": {
                           "required": [
                             "HeatSource"
                           ]
                         },
                         "then": {
-                          "required": [
-                            "temp_min_useful"
-                          ],
                           "properties": {
                             "rated_charge_power": {
                               "not": {}
@@ -1606,9 +1974,6 @@
                           }
                         },
                         "else": {
-                          "required": [
-                            "rated_charge_power"
-                          ],
                           "properties": {
                             "temp_min_useful": {
                               "not": {}
@@ -1628,18 +1993,6 @@
                     }
                   },
                   "then": {
-                    "required": [
-                      "EnergySupply",
-                      "electricity_circ_pump",
-                      "electricity_standby",
-                      "pwr_in",
-                      "rated_power_instant",
-                      "heat_storage_capacity",
-                      "number_of_units",
-                      "dry_core_min_output",
-                      "dry_core_max_output",
-                      "fan_pwr"
-                    ],
                     "properties": {
                       "electricity_circ_pump": {
                         "type": "number"
@@ -1701,6 +2054,167 @@
             }
           },
           {
+            "$comment": "Each battery type states its required fields in an entry of its own, beside the entry declaring that type's properties, with the whole condition restated. A branch that fails contributes no annotations, so holding both in one entry reports every field of the battery as unexpected under unevaluatedProperties whenever one required field is absent.",
+            "if": {
+              "required": [
+                "type",
+                "battery_type"
+              ],
+              "properties": {
+                "type": {
+                  "const": "HeatBattery"
+                },
+                "battery_type": {
+                  "const": "pcm"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "electricity_circ_pump",
+                "electricity_standby",
+                "max_rated_losses",
+                "number_of_units",
+                "simultaneous_charging_and_discharging",
+                "heat_storage_kJ_per_K_above_Phase_transition",
+                "heat_storage_kJ_per_K_below_Phase_transition",
+                "heat_storage_kJ_per_K_during_Phase_transition",
+                "phase_transition_temperature_upper",
+                "phase_transition_temperature_lower",
+                "max_temperature",
+                "velocity_in_HEX_tube_at_1_l_per_min_m_per_s",
+                "inlet_diameter_mm",
+                "A",
+                "B",
+                "flow_rate_l_per_min"
+              ]
+            }
+          },
+          {
+            "$comment": "A hydronically charged battery takes its useful minimum temperature; a directly charged one takes its rated charge power. The two configurations are mutually exclusive, and the entry declaring the battery's properties forbids the field belonging to the other.",
+            "if": {
+              "required": [
+                "type",
+                "battery_type",
+                "HeatSource"
+              ],
+              "properties": {
+                "type": {
+                  "const": "HeatBattery"
+                },
+                "battery_type": {
+                  "const": "pcm"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "temp_min_useful"
+              ]
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "type",
+                "battery_type"
+              ],
+              "properties": {
+                "type": {
+                  "const": "HeatBattery"
+                },
+                "battery_type": {
+                  "const": "pcm"
+                }
+              },
+              "not": {
+                "required": [
+                  "HeatSource"
+                ]
+              }
+            },
+            "then": {
+              "required": [
+                "rated_charge_power"
+              ]
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "type",
+                "battery_type"
+              ],
+              "properties": {
+                "type": {
+                  "const": "HeatBattery"
+                },
+                "battery_type": {
+                  "const": "dry_core"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "EnergySupply",
+                "electricity_circ_pump",
+                "electricity_standby",
+                "pwr_in",
+                "rated_power_instant",
+                "heat_storage_capacity",
+                "number_of_units",
+                "dry_core_min_output",
+                "dry_core_max_output",
+                "fan_pwr"
+              ]
+            }
+          },
+          {
+            "$comment": "What each heat pump source type requires is stated in entries of their own, beside the entry declaring the heat pump's properties, with the whole condition restated. A branch that fails contributes no annotations, so requiring these within that entry reports every field of the heat pump as unexpected under unevaluatedProperties whenever one of them is absent.",
+            "if": {
+              "required": [
+                "type",
+                "source_type"
+              ],
+              "properties": {
+                "type": {
+                  "const": "HeatPump"
+                },
+                "source_type": {
+                  "const": "HeatNetwork"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "temp_distribution_heat_network",
+                "EnergySupply_heat_network"
+              ]
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "type",
+                "source_type"
+              ],
+              "properties": {
+                "type": {
+                  "const": "HeatPump"
+                },
+                "source_type": {
+                  "const": "ExhaustAirMixed"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "eahp_mixed_max_temp",
+                "eahp_mixed_min_temp"
+              ]
+            }
+          },
+          {
             "if": {
               "properties": {
                 "type": {
@@ -1712,7 +2226,18 @@
               "required": [
                 "HIU_daily_loss",
                 "power_max"
-              ],
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "HIU"
+                }
+              }
+            },
+            "then": {
               "properties": {
                 "HIU_daily_loss": {
                   "type": "number",
@@ -1763,6 +2288,30 @@
                 ]
               }
             },
+            "$comment": "The branch below states this object's properties; its required fields are stated by the allOf entry beside it. A branch that fails contributes no annotations, so a single branch holding both reports every sibling field as unexpected under unevaluatedProperties whenever one required field is absent.",
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "type": {
+                      "const": "MixerShower"
+                    }
+                  }
+                },
+                "then": {
+                  "required": [
+                    "flowrate",
+                    "allow_low_flowrate"
+                  ]
+                },
+                "else": {
+                  "required": [
+                    "rated_power",
+                    "EnergySupply"
+                  ]
+                }
+              }
+            ],
             "if": {
               "properties": {
                 "type": {
@@ -1771,10 +2320,6 @@
               }
             },
             "then": {
-              "required": [
-                "flowrate",
-                "allow_low_flowrate"
-              ],
               "properties": {
                 "flowrate": {
                   "type": "number",
@@ -1784,7 +2329,7 @@
                   "type": "boolean"
                 },
                 "HotWaterSource": {
-                  "type": "string"
+                  "$ref": "#/$defs/OutletHotWaterSource"
                 },
                 "WWHRS": {
                   "type": "string"
@@ -1833,10 +2378,6 @@
               ]
             },
             "else": {
-              "required": [
-                "rated_power",
-                "EnergySupply"
-              ],
               "properties": {
                 "rated_power": {
                   "type": "number",
@@ -1871,7 +2412,7 @@
                 ]
               },
               "HotWaterSource": {
-                "type": "string"
+                "$ref": "#/$defs/OutletHotWaterSource"
               }
             }
           }
@@ -1898,7 +2439,7 @@
                 ]
               },
               "HotWaterSource": {
-                "type": "string"
+                "$ref": "#/$defs/OutletHotWaterSource"
               }
             }
           },
@@ -1907,7 +2448,8 @@
       }
     },
     "Events": {
-      "type": "object"
+      "not": {},
+      "description": "Remove Events. The wrapper generates every hot water event from the showers, baths and other hot water uses declared."
     },
     "WWHRS": {
       "type": "object",
@@ -2054,7 +2596,18 @@
                 "Zone",
                 "dry_core_min_output",
                 "dry_core_max_output"
-              ],
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "ElecStorageHeater"
+                }
+              }
+            },
+            "then": {
               "properties": {
                 "pwr_in": {
                   "type": "number",
@@ -2118,9 +2671,6 @@
                 }
               },
               "then": {
-                "required": [
-                  "fan_pwr"
-                ],
                 "properties": {
                   "fan_pwr": {
                     "type": "number",
@@ -2128,6 +2678,72 @@
                   }
                 }
               }
+            }
+          },
+          {
+            "$comment": "What a wet distribution system requires of its flow rates is stated in entries of their own, beside the entry declaring its properties, with the whole condition restated. A branch that fails contributes no annotations, so requiring these within that entry reports every field of the system as unexpected under unevaluatedProperties whenever one of them is absent.",
+            "if": {
+              "required": [
+                "type",
+                "variable_flow"
+              ],
+              "properties": {
+                "type": {
+                  "const": "WetDistribution"
+                },
+                "variable_flow": {
+                  "const": true
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "min_flow_rate",
+                "max_flow_rate"
+              ]
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "type",
+                "variable_flow"
+              ],
+              "properties": {
+                "type": {
+                  "const": "WetDistribution"
+                },
+                "variable_flow": {
+                  "const": false
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "design_flow_rate"
+              ]
+            }
+          },
+          {
+            "$comment": "Fan power is required in an entry of its own, beside the entry declaring the heater's properties, with the whole condition restated. A branch that fails contributes no annotations, so requiring it within that entry reports every field of the heater as unexpected under unevaluatedProperties whenever the fan power is absent.",
+            "if": {
+              "required": [
+                "type",
+                "air_flow_type"
+              ],
+              "properties": {
+                "type": {
+                  "const": "ElecStorageHeater"
+                },
+                "air_flow_type": {
+                  "const": "fan-assisted"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "fan_pwr"
+              ]
             }
           },
           {
@@ -2143,7 +2759,18 @@
                 "rated_power",
                 "convective_type",
                 "EnergySupply"
-              ],
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "InstantElecHeater"
+                }
+              }
+            },
+            "then": {
               "properties": {
                 "rated_power": {
                   "type": "number",
@@ -2182,10 +2809,26 @@
                 "ecodesign_controller",
                 "design_flow_temp",
                 "Zone"
-              ],
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "WetDistribution"
+                }
+              }
+            },
+            "then": {
               "properties": {
                 "EnergySupply": {
                   "type": "string"
+                },
+                "thermal_mass": {
+                  "description": "Thermal mass of the distribution system in addition to the emitters (e.g. a 2-port buffer tank), excluding pipework (unit: kWh/K). Not permitted for fan coil systems.",
+                  "type": "number",
+                  "exclusiveMinimum": 0
                 },
                 "emitters": {
                   "type": "array",
@@ -2196,6 +2839,7 @@
                       "wet_emitter_type",
                       "frac_convective"
                     ],
+                    "$comment": "Each emitter type states its required fields in a branch of its own, separate from the branch stating its properties. A branch that fails contributes no annotations, so a single branch holding both reports every sibling field as unexpected under unevaluatedProperties whenever one required field is missing.",
                     "properties": {
                       "wet_emitter_type": {
                         "enum": [
@@ -2219,53 +2863,43 @@
                         },
                         "then": {
                           "required": [
+                            "length",
+                            "c_per_m",
+                            "thermal_mass_per_m",
                             "n"
-                          ],
+                          ]
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "wet_emitter_type": {
+                              "const": "radiator"
+                            }
+                          }
+                        },
+                        "then": {
                           "properties": {
                             "length": {
+                              "description": "Length of the radiator (unit: m). Output and thermal mass are the product database's per-metre values multiplied by this length.",
+                              "type": "number",
+                              "exclusiveMinimum": 0
+                            },
+                            "c_per_m": {
+                              "description": "Constant Km of the radiator's characteristic equation (BS EN 442-2:2014, 5.5.1.1), per metre of length: thermal output is almost linear with length (5.5.1.2), so this is multiplied by the length given here. From the product database.",
+                              "type": "number",
+                              "exclusiveMinimum": 0
+                            },
+                            "thermal_mass_per_m": {
+                              "description": "Thermal mass per metre of length, from the product database (unit: kWh/K/m).",
                               "type": "number",
                               "exclusiveMinimum": 0
                             },
                             "n": {
+                              "description": "Exponent from the radiator's characteristic equation, declared to BS EN 442-1:2014, A.3.2, from the product database.",
                               "type": "number",
                               "exclusiveMinimum": 0,
                               "maximum": 2
-                            }
-                          },
-                          "if": {
-                            "required": [
-                              "length"
-                            ]
-                          },
-                          "then": {
-                            "required": [
-                              "c_per_m"
-                            ],
-                            "properties": {
-                              "c_per_m": {
-                                "type": "number",
-                                "exclusiveMinimum": 0
-                              },
-                              "thermal_mass_per_m": {
-                                "type": "number",
-                                "exclusiveMinimum": 0
-                              }
-                            }
-                          },
-                          "else": {
-                            "required": [
-                              "c"
-                            ],
-                            "properties": {
-                              "c": {
-                                "type": "number",
-                                "exclusiveMinimum": 0,
-                                "maximum": 2
-                              },
-                              "thermal_mass": {
-                                "type": "number",
-                                "exclusiveMinimum": 0
-                              }
                             }
                           }
                         }
@@ -2283,7 +2917,18 @@
                             "equivalent_specific_thermal_mass",
                             "system_performance_factor",
                             "emitter_floor_area"
-                          ],
+                          ]
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "wet_emitter_type": {
+                              "const": "ufh"
+                            }
+                          }
+                        },
+                        "then": {
                           "properties": {
                             "equivalent_specific_thermal_mass": {
                               "type": "number",
@@ -2312,7 +2957,18 @@
                           "required": [
                             "n_units",
                             "fancoil_test_data"
-                          ],
+                          ]
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "wet_emitter_type": {
+                              "const": "fancoil"
+                            }
+                          }
+                        },
+                        "then": {
                           "properties": {
                             "n_units": {
                               "type": "integer",
@@ -2387,10 +3043,6 @@
                   "properties": {
                     "name": {
                       "type": "string"
-                    },
-                    "temp_flow_limit_upper": {
-                      "type": "number",
-                      "exclusiveMinimum": 0
                     }
                   }
                 },
@@ -2407,20 +3059,43 @@
                       "maximum": 8
                     },
                     "min_outdoor_temp": {
-                      "type": "integer",
+                      "type": "number",
                       "minimum": -60,
                       "maximum": 30
                     },
                     "max_outdoor_temp": {
-                      "type": "integer",
+                      "type": "number",
                       "minimum": 10,
                       "maximum": 50
                     },
                     "min_flow_temp": {
-                      "type": "integer",
+                      "type": "number",
                       "minimum": 20,
                       "maximum": 120
                     }
+                  },
+                  "$comment": "Classes 2, 3, 6 and 7 compensate on outdoor temperature (weather compensators), so they need the outdoor temperature range and the flow temperature at its warm end. The condition requires the class as well as testing it, so a controller supplying neither the class nor the temperatures reports the missing class alone.",
+                  "if": {
+                    "required": [
+                      "ecodesign_control_class"
+                    ],
+                    "properties": {
+                      "ecodesign_control_class": {
+                        "enum": [
+                          2,
+                          3,
+                          6,
+                          7
+                        ]
+                      }
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "min_outdoor_temp",
+                      "max_outdoor_temp",
+                      "min_flow_temp"
+                    ]
                   }
                 },
                 "design_flow_temp": {
@@ -2435,47 +3110,6 @@
               "allOf": [
                 {
                   "if": {
-                    "oneOf": [
-                      {
-                        "properties": {
-                          "ecodesign_control_class": {
-                            "const": 2
-                          }
-                        }
-                      },
-                      {
-                        "properties": {
-                          "ecodesign_control_class": {
-                            "const": 3
-                          }
-                        }
-                      },
-                      {
-                        "properties": {
-                          "ecodesign_control_class": {
-                            "const": 6
-                          }
-                        }
-                      },
-                      {
-                        "properties": {
-                          "ecodesign_control_class": {
-                            "const": 7
-                          }
-                        }
-                      }
-                    ]
-                  },
-                  "then": {
-                    "required": [
-                      "min_outdoor_temp",
-                      "max_outdoor_temp",
-                      "min_flow_temp"
-                    ]
-                  }
-                },
-                {
-                  "if": {
                     "properties": {
                       "variable_flow": {
                         "const": true
@@ -2483,10 +3117,6 @@
                     }
                   },
                   "then": {
-                    "required": [
-                      "min_flow_rate",
-                      "max_flow_rate"
-                    ],
                     "properties": {
                       "min_flow_rate": {
                         "type": "number",
@@ -2499,78 +3129,8 @@
                     }
                   },
                   "else": {
-                    "required": [
-                      "design_flow_rate"
-                    ],
                     "properties": {
                       "design_flow_rate": {
-                        "type": "number",
-                        "exclusiveMinimum": 0
-                      }
-                    }
-                  }
-                },
-                {
-                  "if": {
-                    "properties": {
-                      "emitters": {
-                        "type": "array",
-                        "contains": {
-                          "type": "object",
-                          "properties": {
-                            "wet_emitter_type": {
-                              "const": "radiator"
-                            }
-                          },
-                          "required": [
-                            "wet_emitter_type"
-                          ],
-                          "anyOf": [
-                            {
-                              "required": [
-                                "length"
-                              ],
-                              "not": {
-                                "required": [
-                                  "thermal_mass_per_m"
-                                ]
-                              }
-                            },
-                            {
-                              "not": {
-                                "anyOf": [
-                                  {
-                                    "required": [
-                                      "length"
-                                    ]
-                                  },
-                                  {
-                                    "required": [
-                                      "thermal_mass"
-                                    ]
-                                  }
-                                ]
-                              }
-                            }
-                          ]
-                        }
-                      }
-                    }
-                  },
-                  "then": {
-                    "required": [
-                      "thermal_mass"
-                    ],
-                    "properties": {
-                      "thermal_mass": {
-                        "type": "number",
-                        "exclusiveMinimum": 0
-                      }
-                    }
-                  },
-                  "else": {
-                    "properties": {
-                      "thermal_mass": {
                         "type": "number",
                         "exclusiveMinimum": 0
                       }
@@ -2615,15 +3175,21 @@
             },
             "then": {
               "required": [
-                "temp_diff_emit_dsgn",
                 "frac_convective",
                 "HeatSource"
-              ],
+              ]
+            }
+          },
+          {
+            "if": {
               "properties": {
-                "temp_diff_emit_dsgn": {
-                  "type": "number",
-                  "maximum": 70
-                },
+                "type": {
+                  "const": "WarmAir"
+                }
+              }
+            },
+            "then": {
+              "properties": {
                 "frac_convective": {
                   "type": "number",
                   "minimum": 0.1,
@@ -2638,10 +3204,6 @@
                   "properties": {
                     "name": {
                       "type": "string"
-                    },
-                    "temp_flow_limit_upper": {
-                      "type": "number",
-                      "exclusiveMinimum": 0
                     }
                   }
                 }
@@ -2743,7 +3305,6 @@
         "terrain_class",
         "ventilation_zone_base_height",
         "altitude",
-        "noise_nuisance",
         "Vents",
         "Leaks"
       ],
@@ -2780,9 +3341,6 @@
         "ach_max_static_calcs": {
           "type": "number",
           "minimum": 0
-        },
-        "noise_nuisance": {
-          "type": "boolean"
         },
         "Vents": {
           "type": "object",
@@ -2902,7 +3460,18 @@
                     "ductwork",
                     "position_intake",
                     "position_exhaust"
-                  ],
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "vent_type": {
+                      "const": "MVHR"
+                    }
+                  }
+                },
+                "then": {
                   "properties": {
                     "mvhr_eff": {
                       "type": "number",
@@ -2988,7 +3557,18 @@
                               "required": [
                                 "internal_diameter_mm",
                                 "external_diameter_mm"
-                              ],
+                              ]
+                            }
+                          },
+                          {
+                            "if": {
+                              "properties": {
+                                "cross_section_shape": {
+                                  "const": "circular"
+                                }
+                              }
+                            },
+                            "then": {
                               "properties": {
                                 "duct_perimeter_mm": false
                               }
@@ -3005,7 +3585,18 @@
                             "then": {
                               "required": [
                                 "duct_perimeter_mm"
-                              ],
+                              ]
+                            }
+                          },
+                          {
+                            "if": {
+                              "properties": {
+                                "cross_section_shape": {
+                                  "const": "rectangular"
+                                }
+                              }
+                            },
+                            "then": {
                               "properties": {
                                 "internal_diameter_mm": false,
                                 "external_diameter_mm": false
@@ -3136,7 +3727,18 @@
                 "then": {
                   "required": [
                     "SFP"
-                  ],
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "vent_type": {
+                      "const": "Decentralised continuous MEV"
+                    }
+                  }
+                },
+                "then": {
                   "properties": {
                     "SFP": {
                       "$ref": "#/$defs/SFP"
@@ -3154,13 +3756,28 @@
                 },
                 "then": {
                   "required": [
-                    "SFP"
-                  ],
+                    "SFP",
+                    "leakage_when_stopped"
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "vent_type": {
+                      "const": "Intermittent MEV"
+                    }
+                  }
+                },
+                "then": {
                   "properties": {
                     "SFP": {
                       "$ref": "#/$defs/SFP",
                       "$comment": "Lower sanity bound on intermittent extract fan SFP. The lowest intermittent extract fan in the Product Characteristics Database is 0.08 W/l/s; 0.05 leaves headroom for future, more efficient products while rejecting implausibly low manual entries.",
                       "minimum": 0.05
+                    },
+                    "leakage_when_stopped": {
+                      "$ref": "#/$defs/MechanicalVentilationLeakageWhenStopped"
                     }
                   }
                 }
@@ -3256,7 +3873,8 @@
             ],
             "items": {
               "type": "string"
-            }
+            },
+            "minItems": 1
           },
           "SpaceCoolSystem": {
             "type": [
@@ -3265,7 +3883,8 @@
             ],
             "items": {
               "type": "string"
-            }
+            },
+            "minItems": 1
           },
           "livingroom_area": {
             "type": "number",
@@ -3345,22 +3964,43 @@
                   "maximum": 10
                 }
               },
-              "oneOf": [
-                {
-                  "required": [
-                    "thermal_resistance_construction"
-                  ]
-                },
-                {
-                  "required": [
-                    "u_value"
-                  ]
-                }
-              ],
               "required": [
                 "type"
               ],
               "allOf": [
+                {
+                  "$comment": "The choice applies to the four element types that have it. A party wall refuses u_value and a ground floor requires it, so for those two the general wording names an input the type goes on to reject, and an assessor following it fails again on the next run. Each states its own rule instead: the party wall requires thermal_resistance_construction, and the ground floor refuses it alongside the u_value it already requires. The 'if' is guarded by 'required' so it cannot match vacuously when type is absent.",
+                  "if": {
+                    "required": [
+                      "type"
+                    ],
+                    "properties": {
+                      "type": {
+                        "not": {
+                          "enum": [
+                            "BuildingElementPartyWall",
+                            "BuildingElementGround"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "then": {
+                    "description": "Give exactly one of u_value and thermal_resistance_construction: u_value is the element's thermal transmittance in W/(m²·K), thermal_resistance_construction the thermal resistance of its construction in m²·K/W. Supplying both leaves it undetermined which the calculation uses, and supplying neither leaves the element's heat loss undefined.",
+                    "oneOf": [
+                      {
+                        "required": [
+                          "thermal_resistance_construction"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "u_value"
+                        ]
+                      }
+                    ]
+                  }
+                },
                 {
                   "if": {
                     "anyOf": [
@@ -3384,10 +4024,31 @@
                     "required": [
                       "area",
                       "areal_heat_capacity",
-                      "is_adjacent_space_within_dwelling",
                       "mass_distribution_class",
                       "pitch"
-                    ],
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "anyOf": [
+                      {
+                        "properties": {
+                          "type": {
+                            "const": "BuildingElementAdjacentConditionedSpace"
+                          }
+                        }
+                      },
+                      {
+                        "properties": {
+                          "type": {
+                            "const": "BuildingElementAdjacentUnconditionedSpace_Simple"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "then": {
                     "properties": {
                       "pitch": {
                         "type": "number",
@@ -3436,7 +4097,18 @@
                   "then": {
                     "required": [
                       "is_adjacent_space_within_dwelling"
-                    ],
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "type": {
+                        "const": "BuildingElementAdjacentConditionedSpace"
+                      }
+                    }
+                  },
+                  "then": {
                     "properties": {
                       "is_adjacent_space_within_dwelling": {
                         "type": "boolean",
@@ -3456,11 +4128,23 @@
                   "then": {
                     "required": [
                       "thermal_resistance_unconditioned_space"
-                    ],
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "type": {
+                        "const": "BuildingElementAdjacentUnconditionedSpace_Simple"
+                      }
+                    }
+                  },
+                  "then": {
                     "properties": {
                       "thermal_resistance_unconditioned_space": {
+                        "$comment": "exclusiveMinimum rather than minimum: hem-core types this field as a resistance greater than zero, so a zero passes validation here and then fails inside the run. A zero is not physically meaningful either, an unheated space always presenting some resistance.",
                         "type": "number",
-                        "minimum": 0,
+                        "exclusiveMinimum": 0,
                         "maximum": 3
                       }
                     }
@@ -3486,11 +4170,27 @@
                       "areal_heat_capacity",
                       "mass_distribution_class",
                       "area"
-                    ],
+                    ]
+                  }
+                },
+                {
+                  "if": {
                     "properties": {
+                      "type": {
+                        "const": "BuildingElementGround"
+                      }
+                    }
+                  },
+                  "then": {
+                    "properties": {
+                      "thermal_resistance_construction": {
+                        "$comment": "Written as a 'not' against the empty schema rather than as false so that the report names the field, as for a party wall's u_value. The description below is reported in place of the generated message; see schema_validation.",
+                        "not": {},
+                        "description": "Not accepted for a ground floor: give u_value for the element's thermal transmittance, and thermal_resistance_floor_construction for the resistance of the floor construction."
+                      },
                       "total_area": {
                         "type": "number",
-                        "minimum": 5
+                        "exclusiveMinimum": 0
                       },
                       "floor_type": {
                         "enum": [
@@ -3503,12 +4203,12 @@
                       },
                       "thickness_walls": {
                         "type": "number",
-                        "minimum": 0,
+                        "exclusiveMinimum": 0,
                         "maximum": 100
                       },
                       "perimeter": {
                         "type": "number",
-                        "minimum": 0,
+                        "exclusiveMinimum": 0,
                         "maximum": 1000
                       },
                       "psi_wall_floor_junc": {
@@ -3534,8 +4234,9 @@
                         "$ref": "#/$defs/MassDistributionClass"
                       },
                       "area": {
+                        "$comment": "Any positive area is accepted, as in the core: a heated stair well can be the whole ground floor of a flat.",
                         "type": "number",
-                        "minimum": 5,
+                        "exclusiveMinimum": 0,
                         "maximum": 10000
                       }
                     },
@@ -3549,9 +4250,6 @@
                           }
                         },
                         "then": {
-                          "required": [
-                            "edge_insulation"
-                          ],
                           "properties": {
                             "edge_insulation": {
                               "type": "array",
@@ -3586,7 +4284,18 @@
                                     "then": {
                                       "required": [
                                         "width"
-                                      ],
+                                      ]
+                                    }
+                                  },
+                                  {
+                                    "if": {
+                                      "properties": {
+                                        "type": {
+                                          "const": "horizontal"
+                                        }
+                                      }
+                                    },
+                                    "then": {
                                       "properties": {
                                         "width": {
                                           "type": "number",
@@ -3607,7 +4316,18 @@
                                     "then": {
                                       "required": [
                                         "depth"
-                                      ],
+                                      ]
+                                    }
+                                  },
+                                  {
+                                    "if": {
+                                      "properties": {
+                                        "type": {
+                                          "const": "vertical"
+                                        }
+                                      }
+                                    },
+                                    "then": {
                                       "properties": {
                                         "depth": {
                                           "type": "number",
@@ -3632,31 +4352,20 @@
                           }
                         },
                         "then": {
-                          "required": [
-                            "height_upper_surface",
-                            "thermal_transm_walls",
-                            "thickness_walls",
-                            "thermal_resist_insul",
-                            "area_per_perimeter_vent"
-                          ],
                           "properties": {
                             "height_upper_surface": {
                               "type": "number",
-                              "minimum": 0,
+                              "exclusiveMinimum": 0,
                               "maximum": 100
                             },
                             "thermal_transm_walls": {
                               "type": "number",
-                              "minimum": 0,
+                              "exclusiveMinimum": 0,
                               "maximum": 100
                             },
                             "area_per_perimeter_vent": {
-                              "type": "number"
-                            },
-                            "thickness_walls": {
                               "type": "number",
-                              "minimum": 0,
-                              "maximum": 100
+                              "exclusiveMinimum": 0
                             },
                             "thermal_resist_insul": {
                               "type": "number",
@@ -3672,7 +4381,18 @@
                               "description": "Whether the underfloor vents were open (true) or closed (false) during the dwelling airtightness pressurisation test. The infiltration adjustment is applied relative to the tested state, so it is required for smart air bricks and meaningless without them.",
                               "type": "boolean"
                             }
-                          },
+                          }
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {
+                            "floor_type": {
+                              "const": "Suspended_floor"
+                            }
+                          }
+                        },
+                        "then": {
                           "allOf": [
                             {
                               "if": {
@@ -3684,11 +4404,6 @@
                                     "const": true
                                   }
                                 }
-                              },
-                              "then": {
-                                "required": [
-                                  "vents_open_during_airtightness_test"
-                                ]
                               },
                               "else": {
                                 "properties": {
@@ -3721,23 +4436,37 @@
                           ]
                         },
                         "then": {
-                          "required": [
-                            "thickness_walls",
-                            "depth_basement_floor",
-                            "thermal_resist_walls_base"
-                          ],
                           "properties": {
-                            "thickness_walls": {
-                              "type": "number",
-                              "minimum": 0,
-                              "maximum": 100
-                            },
                             "depth_basement_floor": {
                               "type": "number",
                               "exclusiveMinimum": 0
                             },
                             "thermal_resist_walls_base": {
-                              "type": "number"
+                              "type": "number",
+                              "exclusiveMinimum": 0
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "if": {
+                          "required": [
+                            "floor_type"
+                          ],
+                          "properties": {
+                            "floor_type": {
+                              "const": "Heated_basement"
+                            }
+                          }
+                        },
+                        "then": {
+                          "properties": {
+                            "u_value_basement_wall": {
+                              "$comment": "Not cross-checked against the inputs it could be derived from. Unlike the party wall's whole-element U-value, this one is determined by the element's other inputs, so a declared figure can disagree with the fabric the calculation uses and the schema will not say so. That follows the guidance given for the party-wall input: a light sanity check only, this schema checking internal consistency and physical plausibility rather than enforcing the limiting fabric standard, which is for the compliance report. Deriving it for a cross-check would take the horizontal-flow surface resistance for the wall term, which BR 443 (2019) section 10 gives as 0.13 m²·K/W for a basement wall, rather than the floor's downward-flow 0.17 m²·K/W. hem-core's basement wall equivalent thickness (BS EN ISO 13370 Formula 15) currently takes the floor's value, so a reader cross-checking a declared figure against the engine gets one about 0.6% lower and neither is wrong: the demo file accompanying this input declares 0.203 and the engine's basis gives 0.202. That term reaches only the Annex H.7 periodic coefficients, so no output contradicts the declared value. 'required' guards the 'if' so it cannot match vacuously when floor_type is absent, which would otherwise ask an element that has not said what it is for a basement wall U-value.",
+                              "type": "number",
+                              "minimum": 0.01,
+                              "maximum": 10,
+                              "description": "Thermal transmittance of the below-ground basement wall, in W/(m²·K), including the effect of the surrounding ground (BS EN ISO 13370 §7.3.2-7.3.3). It pairs with a wall area of depth_basement_floor × perimeter. Used only for the Building Regulations compliance report; it is not used in the HEM energy calculation, which derives basement heat loss from thermal_resist_walls_base, thermal_resistance_floor_construction, depth_basement_floor, thickness_walls and perimeter."
                             }
                           }
                         }
@@ -3751,24 +4480,173 @@
                           }
                         },
                         "then": {
-                          "required": [
-                            "thermal_transm_envi_base",
-                            "thermal_transm_walls",
-                            "height_basement_walls"
-                          ],
                           "properties": {
                             "thermal_transm_envi_base": {
-                              "type": "number"
+                              "type": "number",
+                              "exclusiveMinimum": 0
                             },
                             "thermal_transm_walls": {
-                              "type": "number"
+                              "type": "number",
+                              "exclusiveMinimum": 0
                             },
                             "height_basement_walls": {
-                              "type": "number"
+                              "type": "number",
+                              "exclusiveMinimum": 0
                             }
                           }
                         }
                       }
+                    ]
+                  }
+                },
+                {
+                  "$comment": "What each floor type requires is stated in entries of their own, beside the entry declaring the ground floor's properties, with the whole condition restated. A branch that fails contributes no annotations, so requiring these within that entry reports every field of the floor as unexpected under unevaluatedProperties whenever one of them is absent.",
+                  "if": {
+                    "required": [
+                      "type",
+                      "floor_type"
+                    ],
+                    "properties": {
+                      "type": {
+                        "const": "BuildingElementGround"
+                      },
+                      "floor_type": {
+                        "const": "Slab_edge_insulation"
+                      }
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "edge_insulation"
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "required": [
+                      "type",
+                      "floor_type"
+                    ],
+                    "properties": {
+                      "type": {
+                        "const": "BuildingElementGround"
+                      },
+                      "floor_type": {
+                        "const": "Suspended_floor"
+                      }
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "height_upper_surface",
+                      "thermal_transm_walls",
+                      "thermal_resist_insul",
+                      "area_per_perimeter_vent"
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "required": [
+                      "type",
+                      "floor_type"
+                    ],
+                    "properties": {
+                      "type": {
+                        "const": "BuildingElementGround"
+                      }
+                    },
+                    "anyOf": [
+                      {
+                        "properties": {
+                          "floor_type": {
+                            "const": "Heated_basement"
+                          }
+                        }
+                      },
+                      {
+                        "properties": {
+                          "floor_type": {
+                            "const": "Unheated_basement"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "then": {
+                    "required": [
+                      "depth_basement_floor",
+                      "thermal_resist_walls_base"
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "required": [
+                      "type",
+                      "floor_type"
+                    ],
+                    "properties": {
+                      "type": {
+                        "const": "BuildingElementGround"
+                      },
+                      "floor_type": {
+                        "const": "Heated_basement"
+                      }
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "u_value_basement_wall"
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "required": [
+                      "type",
+                      "floor_type"
+                    ],
+                    "properties": {
+                      "type": {
+                        "const": "BuildingElementGround"
+                      },
+                      "floor_type": {
+                        "const": "Unheated_basement"
+                      }
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "thermal_transm_envi_base",
+                      "thermal_transm_walls",
+                      "height_basement_walls"
+                    ]
+                  }
+                },
+                {
+                  "$comment": "The airtightness-test state is required in an entry of its own, beside the entry declaring the ground floor's properties, with the whole condition restated. A branch that fails contributes no annotations, so requiring it within that entry reports every field of the floor as unexpected under unevaluatedProperties whenever the state is absent.",
+                  "if": {
+                    "required": [
+                      "type",
+                      "floor_type",
+                      "smart_air_bricks"
+                    ],
+                    "properties": {
+                      "type": {
+                        "const": "BuildingElementGround"
+                      },
+                      "floor_type": {
+                        "const": "Suspended_floor"
+                      },
+                      "smart_air_bricks": {
+                        "const": true
+                      }
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "vents_open_during_airtightness_test"
                     ]
                   }
                 },
@@ -3789,7 +4667,18 @@
                       "width",
                       "area",
                       "pitch"
-                    ],
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "type": {
+                        "const": "BuildingElementOpaque"
+                      }
+                    }
+                  },
+                  "then": {
                     "properties": {
                       "pitch": {
                         "type": "number",
@@ -3845,39 +4734,6 @@
                     "allOf": [
                       {
                         "if": {
-                          "properties": {
-                            "pitch": {
-                              "type": "number",
-                              "maximum": 60
-                            }
-                          }
-                        },
-                        "then": {
-                          "required": [
-                            "is_unheated_pitched_roof",
-                            "colour"
-                          ]
-                        }
-                      },
-                      {
-                        "if": {
-                          "properties": {
-                            "pitch": {
-                              "type": "number",
-                              "minimum": 60,
-                              "maximum": 120
-                            }
-                          }
-                        },
-                        "then": {
-                          "required": [
-                            "is_external_door",
-                            "colour"
-                          ]
-                        }
-                      },
-                      {
-                        "if": {
                           "not": {
                             "anyOf": [
                               {
@@ -3898,12 +4754,9 @@
                           }
                         },
                         "then": {
-                          "required": [
-                            "orientation360"
-                          ],
                           "properties": {
                             "orientation360": {
-                              "type": "integer",
+                              "type": "number",
                               "minimum": 0,
                               "maximum": 360,
                               "description": "Degrees from north. Required for any element with a non-flat (0 or 180) pitch"
@@ -3911,6 +4764,87 @@
                           }
                         }
                       }
+                    ]
+                  }
+                },
+                {
+                  "$comment": "What a pitch requires is stated in entries of their own, beside the entry declaring the opaque element's properties, with the whole condition restated. A branch that fails contributes no annotations, so requiring these within that entry reports every field of the element as unexpected under unevaluatedProperties whenever one of them is absent.",
+                  "if": {
+                    "required": [
+                      "type"
+                    ],
+                    "properties": {
+                      "type": {
+                        "const": "BuildingElementOpaque"
+                      },
+                      "pitch": {
+                        "type": "number",
+                        "maximum": 60
+                      }
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "is_unheated_pitched_roof",
+                      "colour"
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "required": [
+                      "type"
+                    ],
+                    "properties": {
+                      "type": {
+                        "const": "BuildingElementOpaque"
+                      },
+                      "pitch": {
+                        "type": "number",
+                        "minimum": 60,
+                        "maximum": 120
+                      }
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "is_external_door",
+                      "colour"
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "required": [
+                      "type"
+                    ],
+                    "properties": {
+                      "type": {
+                        "const": "BuildingElementOpaque"
+                      }
+                    },
+                    "not": {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "pitch": {
+                              "const": 0
+                            }
+                          }
+                        },
+                        {
+                          "properties": {
+                            "pitch": {
+                              "const": 180
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "orientation360"
                     ]
                   }
                 },
@@ -3930,8 +4864,20 @@
                       "pitch",
                       "type",
                       "party_wall_cavity_type",
-                      "u_value_whole_wall"
-                    ],
+                      "u_value_whole_wall",
+                      "thermal_resistance_construction"
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "type": {
+                        "const": "BuildingElementPartyWall"
+                      }
+                    }
+                  },
+                  "then": {
                     "properties": {
                       "area": {
                         "description": "Area of the building element (m\u00b2), must be positive",
@@ -3969,7 +4915,11 @@
                         "maximum": 10,
                         "description": "Whole-element (room-to-room) thermal transmittance of the party wall, in W/(m²·K), covering both leaves. Used only for the Building Regulations compliance report; it is not used in the HEM energy calculation, which derives party-wall heat loss from thermal_resistance_construction and party_wall_cavity_type. It is not derivable from those inputs, which describe the construction only to the wall's midpoint, so it is authored by the assessor from the full build-up. Only a sanity range is applied here; the limiting fabric standard is enforced by the compliance report."
                       },
-                      "u_value": false
+                      "u_value": {
+                        "$comment": "Written as a 'not' against the empty schema rather than as false so that the report names the field. A false schema gives no path to the property it refused, so the message names neither the field nor anything else that would identify it, and the element's unevaluatedProperties check reports every remaining property as unexpected on top of it. The description below is reported in place of the generated message; see schema_validation.",
+                        "not": {},
+                        "description": "Not accepted for a party wall: give thermal_resistance_construction, which describes the construction only as far as the wall's midpoint, together with u_value_whole_wall for the whole element."
+                      }
                     },
                     "allOf": [
                       {
@@ -4003,9 +4953,6 @@
                           ]
                         },
                         "then": {
-                          "required": [
-                            "party_wall_lining_type"
-                          ],
                           "properties": {
                             "party_wall_lining_type": {
                               "$ref": "#/$defs/PartyWallLiningType",
@@ -4014,6 +4961,48 @@
                           }
                         }
                       }
+                    ]
+                  }
+                },
+                {
+                  "$comment": "The lining type is required in an entry of its own, beside the entry declaring the party wall's properties, with the whole condition restated. A branch that fails contributes no annotations, so requiring it within that entry reports every field of the wall as unexpected under unevaluatedProperties whenever the lining type is absent.",
+                  "if": {
+                    "required": [
+                      "type",
+                      "party_wall_cavity_type"
+                    ],
+                    "properties": {
+                      "type": {
+                        "const": "BuildingElementPartyWall"
+                      }
+                    },
+                    "anyOf": [
+                      {
+                        "properties": {
+                          "party_wall_cavity_type": {
+                            "const": "unfilled_unsealed"
+                          }
+                        }
+                      },
+                      {
+                        "properties": {
+                          "party_wall_cavity_type": {
+                            "const": "unfilled_sealed"
+                          }
+                        }
+                      },
+                      {
+                        "properties": {
+                          "party_wall_cavity_type": {
+                            "const": "filled_unsealed"
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  "then": {
+                    "required": [
+                      "party_wall_lining_type"
                     ]
                   }
                 },
@@ -4029,13 +5018,23 @@
                     "required": [
                       "frame_area_fraction",
                       "g_value",
-                      "security_risk",
                       "shading",
                       "base_height",
                       "height",
                       "width",
                       "pitch"
-                    ],
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "type": {
+                        "const": "BuildingElementTransparent"
+                      }
+                    }
+                  },
+                  "then": {
                     "properties": {
                       "pitch": {
                         "type": "number",
@@ -4051,9 +5050,6 @@
                         "type": "number",
                         "minimum": 0,
                         "maximum": 1
-                      },
-                      "security_risk": {
-                        "type": "boolean"
                       },
                       "window_part_list": {
                         "type": "array",
@@ -4087,43 +5083,6 @@
                       },
                       "shading": {
                         "$ref": "#/$defs/WindowShading"
-                      },
-                      "treatment": {
-                        "type": "array",
-                        "items": {
-                          "type": "object",
-                          "unevaluatedProperties": false,
-                          "required": [
-                            "type",
-                            "controls",
-                            "delta_r",
-                            "trans_red"
-                          ],
-                          "properties": {
-                            "type": {
-                              "enum": [
-                                "curtains",
-                                "blinds"
-                              ]
-                            },
-                            "controls": {
-                              "enum": [
-                                "auto_motorised",
-                                "manual"
-                              ]
-                            },
-                            "delta_r": {
-                              "type": "number",
-                              "exclusiveMinimum": 0,
-                              "maximum": 100
-                            },
-                            "trans_red": {
-                              "type": "number",
-                              "minimum": 0,
-                              "maximum": 1
-                            }
-                          }
-                        }
                       },
                       "base_height": {
                         "type": "number",
@@ -4162,18 +5121,51 @@
                       }
                     },
                     "then": {
-                      "required": [
-                        "orientation360"
-                      ],
                       "properties": {
                         "orientation360": {
-                          "type": "integer",
+                          "type": "number",
                           "minimum": 0,
                           "maximum": 360,
                           "description": "Degrees from north. Required for any element with a non-flat (0 or 180) pitch"
                         }
                       }
                     }
+                  }
+                },
+                {
+                  "$comment": "The orientation is required in an entry of its own, beside the entry declaring the element's properties, with the whole condition restated. A branch that fails contributes no annotations, so requiring it within that entry reports every field of the element as unexpected under unevaluatedProperties whenever the orientation is absent.",
+                  "if": {
+                    "required": [
+                      "type"
+                    ],
+                    "properties": {
+                      "type": {
+                        "const": "BuildingElementTransparent"
+                      }
+                    },
+                    "not": {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "pitch": {
+                              "const": 0
+                            }
+                          }
+                        },
+                        {
+                          "properties": {
+                            "pitch": {
+                              "const": 180
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "orientation360"
+                    ]
                   }
                 }
               ]
@@ -4209,7 +5201,18 @@
                       "linear_thermal_transmittance",
                       "length",
                       "junction_type"
-                    ],
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "type": {
+                        "const": "ThermalBridgeLinear"
+                      }
+                    }
+                  },
+                  "then": {
                     "properties": {
                       "linear_thermal_transmittance": {
                         "type": "number"
@@ -4281,7 +5284,18 @@
                   "then": {
                     "required": [
                       "heat_transfer_coeff"
-                    ],
+                    ]
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "type": {
+                        "const": "ThermalBridgePoint"
+                      }
+                    }
+                  },
+                  "then": {
                     "properties": {
                       "heat_transfer_coeff": {
                         "type": "number",
@@ -4319,8 +5333,48 @@
       }
     }
   },
+  "allOf": [
+    {
+      "$comment": "A diverter charges an immersion heater sited inside a hot water tank, so it is meaningful only where the cylinder is one. The instantaneous water heaters - CombiBoiler, PointOfUse, HIU and HeatBattery - hold no store to divert surplus into, and the core model offers no way to connect a diverter to them. The refusal is carried by additionalProperties because this branch declares no properties of its own, so it reaches every energy supply, the named 'mains elec' among them.",
+      "if": {
+        "required": [
+          "HotWaterSource"
+        ],
+        "properties": {
+          "HotWaterSource": {
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "not": {
+                  "enum": [
+                    "StorageTank",
+                    "SmartHotWaterTank"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "EnergySupply": {
+            "additionalProperties": {
+              "properties": {
+                "diverter": {
+                  "not": {},
+                  "description": "Not accepted where the hot water cylinder is not a StorageTank or SmartHotWaterTank: a diverter charges an immersion heater sited inside a tank, and an instantaneous water heater holds no store to divert into."
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
   "required": [
-    "PartGcompliance",
     "BuildingLength",
     "BuildingWidth",
     "NumberOfBedrooms",
@@ -4337,7 +5391,6 @@
     "EnergySupply",
     "HotWaterSource",
     "HotWaterDemand",
-    "Events",
     "SpaceHeatSystem",
     "General",
     "InfiltrationVentilation",
@@ -4460,43 +5513,57 @@
       "title": "MassDistributionClass",
       "type": "string"
     },
-    "BoilerCostScheduleHybrid": {
-      "additionalProperties": false,
-      "properties": {
-        "cost_schedule_boiler": {
-          "$ref": "#/$defs/ScheduleForDouble",
-          "description": "Cost data for the fuel used by the hybrid's boiler (can be any units, typically p/kWh)"
-        },
-        "cost_schedule_hp": {
-          "$ref": "#/$defs/ScheduleForDouble",
-          "description": "Cost data for the fuel used by the hybrid's heat pump (can be any units, typically p/kWh)"
-        },
-        "cost_schedule_start_day": {
-          "description": "Day on which the cost data series begins",
-          "maximum": 365,
-          "minimum": 0,
-          "title": "Cost Schedule Start Day",
-          "type": "integer"
-        },
-        "cost_schedule_time_series_step": {
-          "description": "Time step of the cost data series",
-          "title": "Cost Schedule Time Series Step",
-          "type": "number"
-        }
-      },
-      "required": [
-        "cost_schedule_boiler",
-        "cost_schedule_hp",
-        "cost_schedule_start_day",
-        "cost_schedule_time_series_step"
-      ],
-      "title": "BoilerCostScheduleHybrid",
-      "type": "object"
-    },
     "SFP": {
       "type": "number",
       "exclusiveMinimum": 0,
       "description": "Specific fan power, assumed inclusive of any in use factors unless SFP_in_use_factor also provided (unit: W/l/s)"
+    },
+    "MechanicalVentilationLeakageWhenStopped": {
+      "description": "Air leakage through an intermittent extract fan while it is stopped. An intermittent fan is an opening in the envelope whenever it is not running, and the air flow through it follows by lookup from the back-draught protection fitted and the fan's diameter. Required for an intermittent MEV system and accepted for no other, since a continuously running fan is never stopped.",
+      "type": "object",
+      "unevaluatedProperties": false,
+      "required": [
+        "back_draught_protection",
+        "diameter"
+      ],
+      "properties": {
+        "back_draught_protection": {
+          "description": "Type of back-draught protection fitted, observed at the fan: a damper on the fan body, a flap or cowl at the outside terminal, or none. Where a fan has both, enter the damper, which governs the leakage.",
+          "enum": [
+            "internal damper",
+            "external terminal",
+            "none"
+          ]
+        },
+        "diameter": {
+          "description": "Nominal diameter of the fan's air path, taken from the product data or measured on site. Only the two sizes for which leakage has been measured can be given; enter the nearer of them for a fan of any other size, and the larger for one midway between them, since the larger leaks more.",
+          "enum": [
+            "100 mm",
+            "150 mm"
+          ]
+        }
+      },
+      "$comment": "Fans without back-draught protection are made in the smaller size only, so no stopped-fan leakage has been measured for a 150 mm fan without protection.",
+      "if": {
+        "properties": {
+          "diameter": {
+            "const": "150 mm"
+          }
+        },
+        "required": [
+          "diameter"
+        ]
+      },
+      "then": {
+        "properties": {
+          "back_draught_protection": {
+            "enum": [
+              "internal damper",
+              "external terminal"
+            ]
+          }
+        }
+      }
     },
     "ScheduleForDouble": {
       "additionalProperties": {
@@ -4624,6 +5691,18 @@
     "SmartHotWaterTank": {
       "$ref": "#/$defs/Tank",
       "properties": {
+        "HeatSource": {
+          "minProperties": 1,
+          "$comment": "A smart tank is controlled by its state of charge, so none of its heat sources has a thermostat position.",
+          "additionalProperties": {
+            "properties": {
+              "thermostat_position": {
+                "not": {},
+                "description": "Remove thermostat_position from the heat source. A smart hot water tank is controlled by its state of charge, not by a thermostat."
+              }
+            }
+          }
+        },
         "EnergySupply_pump": {
           "type": "string"
         },
@@ -4645,12 +5724,6 @@
           "maximum": 100
         }
       },
-      "required": [
-        "EnergySupply_pump",
-        "max_flow_rate_pump_l_per_min",
-        "power_pump_kW",
-        "temp_usable"
-      ],
       "$comment": "The exchanger area is required whenever at least one heat source is a HeatPump_HWOnly installed with a separately-supplied store, and forbidden whenever one is integral to its store. additionalProperties applies its subschema to every property, so 'at least one matches' is expressed by negating 'none matches'. Each 'if' also requires HeatSource: 'properties' constrains only the keys present, so without it a tank missing HeatSource entirely matches both branches, and is told both to supply the exchanger area and to remove it - the latter naming a property it will need once a heat source is given.",
       "allOf": [
         {
@@ -4709,13 +5782,6 @@
     "StorageTank": {
       "$ref": "#/$defs/Tank",
       "properties": {
-        "HeatSource": {
-          "additionalProperties": {
-            "required": [
-              "thermostat_position"
-            ]
-          }
-        },
         "heat_exchanger_surface_area": {
           "type": "number",
           "exclusiveMinimum": 0
@@ -4776,14 +5842,73 @@
         }
       ]
     },
-    "Tank": {
-      "$comment": "The initial cylinder temperature (init_temp) is not an input. The wrapper sets it to the maximum setpoint temperature so the cylinder starts the simulation fully heated.",
+    "OutletHotWaterSource": {
+      "not": {},
+      "description": "Remove HotWaterSource from the outlet. Every shower, bath and other hot water use draws from the dwelling's single hot water source."
+    },
+    "ColdWaterSourceEntry": {
+      "type": "object",
+      "additionalProperties": {
+        "not": {},
+        "description": "Remove this from the cold water source, leaving its entry empty. The wrapper sets the cold water feed temperatures."
+      }
+    },
+    "TankRequired": {
+      "$comment": "The fields every cylinder requires, stated apart from the definition declaring its properties and referenced beside it. A definition that fails contributes no annotations beyond itself, so one holding both reports every field of the cylinder as unexpected under unevaluatedProperties whenever a required field is absent.",
       "required": [
         "ColdWaterSource",
         "volume",
         "daily_losses",
         "HeatSource"
-      ],
+      ]
+    },
+    "TankHeaterPositionsRequired": {
+      "$comment": "Every heat source of the tank declares its heater position. Required of a pre-heated tank, and of a hot water cylinder with more than one heat source, since no single default places several heat sources sensibly.",
+      "properties": {
+        "HeatSource": {
+          "additionalProperties": {
+            "required": [
+              "heater_position"
+            ]
+          }
+        }
+      }
+    },
+    "StorageTankThermostatPositionsRequired": {
+      "$comment": "Every heat source of the storage tank except an immersion heater or a solar thermal system declares its thermostat position. Required in the same cases as TankHeaterPositionsRequired. An immersion heater's thermostat is set at its heater position by the wrapper, and a solar thermal system has none.",
+      "properties": {
+        "HeatSource": {
+          "additionalProperties": {
+            "if": {
+              "properties": {
+                "type": {
+                  "enum": [
+                    "ImmersionHeater",
+                    "SolarThermalSystem"
+                  ]
+                }
+              }
+            },
+            "else": {
+              "required": [
+                "thermostat_position"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "SmartHotWaterTankRequired": {
+      "$comment": "The fields a smart cylinder requires beyond those every cylinder requires, stated apart from the definition declaring its properties for the same reason as TankRequired.",
+      "required": [
+        "EnergySupply_pump",
+        "max_flow_rate_pump_l_per_min",
+        "power_pump_kW",
+        "temp_usable"
+      ]
+    },
+    "Tank": {
+      "$comment": "The initial cylinder temperature (init_temp) is not an input. The wrapper sets it to the maximum setpoint temperature so the cylinder starts the simulation fully heated.",
       "properties": {
         "ColdWaterSource": {
           "type": "string",
@@ -4864,9 +5989,9 @@
           "additionalProperties": {
             "type": "object",
             "unevaluatedProperties": false,
+            "$comment": "heater_position and thermostat_position may be omitted where the heat source is the hot water cylinder's only one, and the wrapper then supplies them. Where they are required is stated with each tank: see TankHeaterPositionsRequired and StorageTankThermostatPositionsRequired.",
             "required": [
-              "type",
-              "heater_position"
+              "type"
             ],
             "properties": {
               "type": {
@@ -4890,6 +6015,62 @@
             },
             "allOf": [
               {
+                "$comment": "An immersion heater's thermostat is fitted in the element, so it senses at the heater position and the wrapper sets it there. Absence is required by forbidding any value for the property, so that the reported error path names it.",
+                "if": {
+                  "properties": {
+                    "type": {
+                      "const": "ImmersionHeater"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "thermostat_position": {
+                      "not": {},
+                      "description": "Remove thermostat_position from the immersion heater. Its thermostat is fitted in the element, so it is set at the heater_position."
+                    }
+                  }
+                }
+              },
+              {
+                "$comment": "A solar thermal system is not switched by a thermostat in the tank, so it has no thermostat position.",
+                "if": {
+                  "properties": {
+                    "type": {
+                      "const": "SolarThermalSystem"
+                    }
+                  }
+                },
+                "then": {
+                  "properties": {
+                    "thermostat_position": {
+                      "not": {},
+                      "description": "Remove thermostat_position from the solar thermal system. It is not switched by a thermostat in the tank."
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "type": {
+                      "const": "HeatPump_HWOnly"
+                    }
+                  }
+                },
+                "then": {
+                  "required": [
+                    "EnergySupply",
+                    "power_max",
+                    "tank_volume_declared",
+                    "daily_losses_declared",
+                    "heat_exchanger_surface_area_declared",
+                    "in_use_factor_mismatch",
+                    "test_data"
+                  ]
+                }
+              },
+              {
                 "if": {
                   "properties": {
                     "type": {
@@ -4899,15 +6080,6 @@
                 },
                 "then": {
                   "$comment": "heat_exchanger_surface_area_declared is required so the property is always present: the core model requires it regardless, so omitting it here would let the input preprocess and then fail in the core with a bare 'Field required'. It may be null where the store is integral to the heat pump, because no de-rating comparison is made and the value goes unread; the conditional below requires a positive number in the separately-supplied case, where the core does read it.",
-                  "required": [
-                    "EnergySupply",
-                    "power_max",
-                    "tank_volume_declared",
-                    "daily_losses_declared",
-                    "heat_exchanger_surface_area_declared",
-                    "in_use_factor_mismatch",
-                    "test_data"
-                  ],
                   "properties": {
                     "EnergySupply": {
                       "type": "string"
@@ -5005,14 +6177,21 @@
                 "then": {
                   "required": [
                     "name"
-                  ],
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "type": {
+                      "const": "HeatSourceWet"
+                    }
+                  }
+                },
+                "then": {
                   "properties": {
                     "name": {
                       "type": "string"
-                    },
-                    "temp_flow_limit_upper": {
-                      "type": "number",
-                      "exclusiveMinimum": 0
                     }
                   }
                 }
@@ -5029,7 +6208,18 @@
                   "required": [
                     "power",
                     "EnergySupply"
-                  ],
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "type": {
+                      "const": "ImmersionHeater"
+                    }
+                  }
+                },
+                "then": {
                   "properties": {
                     "power": {
                       "type": "number",
@@ -5066,7 +6256,18 @@
                     "tilt",
                     "orientation360",
                     "solar_loop_piping_hlc"
-                  ],
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "type": {
+                      "const": "SolarThermalSystem"
+                    }
+                  }
+                },
+                "then": {
                   "properties": {
                     "sol_loc": {
                       "enum": [
@@ -5165,41 +6366,57 @@
             "minimum": 0
           }
         },
-        "if": {
-          "properties": {
-            "type": {
-              "const": "obstacle"
-            }
-          }
-        },
-        "then": {
-          "required": [
-            "height",
-            "transparency"
-          ],
-          "properties": {
-            "height": {
-              "type": "number",
-              "exclusiveMinimum": 0
+        "$comment": "The required fields of a branch are stated in an entry of their own, separate from the entry stating its properties. A branch that fails contributes no annotations, so a single branch holding both reports every sibling field as unexpected under unevaluatedProperties whenever one required field is absent.",
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "obstacle"
+                }
+              }
             },
-            "transparency": {
-              "type": "number",
-              "minimum": 0,
-              "maximum": 1
+            "then": {
+              "required": [
+                "height",
+                "transparency"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "type": {
+                  "const": "obstacle"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "height": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "transparency": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                }
+              }
+            },
+            "else": {
+              "required": [
+                "depth"
+              ],
+              "properties": {
+                "depth": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              }
             }
           }
-        },
-        "else": {
-          "required": [
-            "depth"
-          ],
-          "properties": {
-            "depth": {
-              "type": "number",
-              "exclusiveMinimum": 0
-            }
-          }
-        }
+        ]
       }
     }
   }
