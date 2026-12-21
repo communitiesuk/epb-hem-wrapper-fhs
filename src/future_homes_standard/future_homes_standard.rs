@@ -365,7 +365,54 @@ pub(super) fn set_temp_internal_static_calcs(input: &mut InputForProcessing) -> 
 
     Ok(())
 }
+/// Emission and primary energy factors from SAP 10.3 Table 12, carried at the three decimal
+/// places the table publishes so the file reads cell for cell against it, with the single
+/// departure below. Taken from build 12-06-2026; Table 12 is identical in build 13-01-2026.
+///
+/// Manufactured smokeless fuel carries a primary energy factor of 1.294. Table 12 prints 1.096
+/// for that fuel, which DESNZ have confirmed is an error in the specification and are correcting
+/// in a later build; 1.294 is the value DESNZ have instructed HEM to use.
+///
+/// Three rows have no Table 12 counterpart and follow HEM's own conventions: on-site generation,
+/// which primary energy charges at 1.0; the energy supply shortfall, which tracks electricity; and
+/// energy from environment, which is free of both. Table 12's electricity and heat network rows
+/// belong elsewhere, electricity in the half-hourly file below and a heat network in the custom
+/// fuel it declares.
+///
+/// A row with no fuel code is unreachable: load_emisPE_factors keeps only coded rows, and the
+/// schema admits a narrower set again. Such rows are carried so that the file matches Table 12 in
+/// full, and are not an indication that the fuel is accepted.
+fn load_emis_pe_factors() -> IndexMap<String, FactorData> {
+    let mut factors: IndexMap<String, FactorData> = Default::default();
 
+    let mut factors_reader = Reader::from_reader(BufReader::new(Cursor::new(include_str!(
+        "./emisPEfactors_05-08-2024.csv"
+    ))));
+    for factor_data in factors_reader.deserialize() {
+        let factor_data: FactorData = factor_data.expect("Reading the PE factors file failed.");
+        if let Some(fuel_code) = &factor_data.fuel_code {
+            factors.insert(fuel_code.clone(), factor_data);
+        }
+    }
+
+    factors
+}
+fn load_emis_pe_factors_elec() -> IndexMap<usize, ElectricityFactorData> {
+    let mut emis_pe_factors_elec: IndexMap<usize, ElectricityFactorData> = Default::default();
+
+    let mut factors_reader = Reader::from_reader(BufReader::new(Cursor::new(include_str!(
+        "./emisPEfactors_elec.csv"
+    ))));
+
+    for factor_data in factors_reader.deserialize() {
+        let factor_data: ElectricityFactorData =
+            factor_data.expect("Reading the PE factors elec file failed.");
+        let timestep = &factor_data.timestep;
+        emis_pe_factors_elec.insert(*timestep, factor_data);
+    }
+
+    emis_pe_factors_elec
+}
 static EMIS_PE_FACTORS: LazyLock<IndexMap<String, FactorData>> = LazyLock::new(|| {
     let mut factors: IndexMap<String, FactorData> = Default::default();
 

@@ -1,0 +1,23 @@
+Fuel Code,Fuel,Emissions Factor kgCO2e/kWh,Emissions Factor kgCO2e/kWh including out-of-scope emissions,Primary Energy Factor kWh/kWh delivered
+generation,renewable electricity generated on-site,0,0,1
+mains_gas,mains gas,0.214,0.214,1.12
+LPG_bulk,bulk LPG,0.24,0.24,1.104
+LPG_bottled,bottled LPG (for main heating system),0.24,0.24,1.104
+,bottled LPG (for secondary heating),0.24,0.24,1.104
+LPG_condition_11F,LPG subject to Special Condition 11F,0.24,0.24,1.104
+biogas,biogas (including anaerobic digestion),0.029,0.029,1.442
+,heating oil,0.298,0.298,1.136
+,bio-liquid HVO from used cooking oil,0.041,0.041,1.01
+,bio-liquid FAME from animal/vegetable oils,0.058,0.058,1.152
+,B30K,0.226,0.226,1.141
+,bioethanol from any biomass source,0.072,0.072,1.348
+,house coal,0.398,0.398,1.096
+,anthracite,0.398,0.398,1.096
+,manufactured smokeless fuel,0.398,0.398,1.294
+,wood logs,0.023,0.023,1.065
+,wood pellets (in bags for secondary heating),0.048,0.048,1.306
+,wood pellets (bulk supply for main heating),0.048,0.048,1.306
+,wood chips,0.018,0.018,1.069
+,dual fuel appliance (mineral and wood),0.084,0.084,1.074
+unmet_demand,energy supply shortfall,0.086,0.086,1.969
+energy_from_environment,energy from environment,0,0,0
