@@ -79,6 +79,12 @@ fn simtime() -> SimulationTime {
 pub(crate) const HW_TEMPERATURE: f64 = 52.0;
 const HW_SETPOINT_MAX: f64 = 60.0;
 
+/// Every new dwelling must meet the water efficiency requirement of regulation 36(2)(a) of the
+/// Building Regulations 2010, 125 litres per person per day (requirement G2, Approved Document G),
+/// so every dwelling is taken to meet it. Meeting it shortens each Other hot water event by 5%, as
+/// SAP 10.3 Appendix J reduces other hot water use by 5% (equation J11)
+const PART_G_OTHER_DURATION_FACTOR: f64 = 0.95;
+
 // Heat source positions in a hot water cylinder, as fractions of its height from the base, for a
 // cylinder with a single heat source that does not declare them. The heater sits near the base so
 // that it can reheat almost the whole cylinder. The thermostat sits at one-third of the cylinder
@@ -86,6 +92,10 @@ const HW_SETPOINT_MAX: f64 = 60.0;
 // positions.
 pub(crate) const HEATER_POSITION_CYLINDER_DEFAULT: f64 = 0.1;
 pub(crate) const THERMOSTAT_POSITION_CYLINDER_DEFAULT: f64 = 0.33;
+
+/// Name under which the dwelling's single hot water source is given to the core. The input gives
+/// the source without a name, and showers, baths and other hot water uses draw from it unnamed
+const HOT_WATER_SOURCE_NAME: &str = "hw cylinder";
 
 // Occupant sleep+wake hours as per Part O
 const OCCUPANT_WAKING_HR: usize = 7;
@@ -102,7 +112,24 @@ fn _warn_about_input(message: &str) {
     eprintln!("Warning: {}", message);
 }
 
+/// A hybrid heat pump's cost schedule runs from the start of the year, one price per hour. The
+/// prices are flat, so the step only has to divide the year a whole number of times.
+const HYBRID_COST_SCHEDULE_START_DAY: usize = 0;
+const HYBRID_COST_SCHEDULE_TIME_SERIES_STEP: usize = 1;
+const HYBRID_COST_SCHEDULE_STEPS: usize =
+    SIMTIME_END as usize / HYBRID_COST_SCHEDULE_TIME_SERIES_STEP;
+
 /// Apply initial pre-processing required for all modes
+/// Arguments:
+///    project_dict       -- the project being preprocessed
+///    simulated_end_hour -- hour of the year the simulation is to stop at, where a period shorter
+///                          than the year is wanted. The schedules, the daylight factors and the
+///                          occupancy are all still built for a whole year, because they are
+///                          described relative to the start of the year and the simulation reads as
+///                          much of them as it reaches. Only the simulated period is shortened, and
+///                          the energy it reports covers that period rather than a year, so the
+///                          result is not a compliance result. None simulates the whole year.
+///
 pub(crate) fn initial_preprocessing(
     input: &mut InputForProcessing,
 ) -> anyhow::Result<IndexMap<ArcStr, CustomEnergySourceFactor>> {
