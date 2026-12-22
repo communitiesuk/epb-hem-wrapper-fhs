@@ -1,6 +1,6 @@
 //! Functionality to support looking up information from the project input to help interpret returns
 //! from the core
-use anyhow::bail;
+use anyhow::{anyhow, bail};
 use home_energy_model::input::{FuelType, Input, InputForCalcHtcHlp};
 use home_energy_model::output::{OutputCore, OutputSummary};
 use home_energy_model::summing::precise_sum;
@@ -34,6 +34,16 @@ fn tariff_lookup(fuel: &str) -> Result<Option<(f64, f64)>, ProjectLookupError> {
         "electricity_exported_pv" => Some((5.59, 0.0)),
         _ => return Err(ProjectLookupError::NoUnitPricesForFuel(fuel.into())),
     })
+}
+/// Return a fuel's unit price in p/kWh, from SAP 10.3 Table 12
+///
+/// Electricity is priced at the standard tariff, whatever off-peak devices the dwelling also
+/// holds. A fuel charged at more than one rate, or holding no Table 12 price at all, is
+/// rejected, because a caller wanting a single price has nothing to fall back on.
+pub(crate) fn standard_unit_price(fuel: &str) -> anyhow::Result<f64> {
+    tariff_lookup(fuel)?
+        .map(|(unit_price, _)| unit_price)
+        .ok_or_else(|| anyhow!("Fuel '{fuel}' has no single unit price in SAP 10.3 Table 12"))
 }
 
 fn electricity_economy7_tarriff_lookup() -> [(f64, f64); 2] {

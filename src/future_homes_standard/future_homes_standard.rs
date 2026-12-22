@@ -8,7 +8,7 @@ use crate::future_homes_standard::input::{
     HotWaterSourceDetailsForProcessing, HotWaterSourceDetailsJsonMap, InputForProcessing,
     JsonAccessResult, SMART_AIR_BRICK_CONTROL_NAME,
 };
-use crate::future_homes_standard::project_lookups::OFFPEAK_END_HOUR;
+use crate::future_homes_standard::project_lookups::{standard_unit_price, OFFPEAK_END_HOUR};
 use crate::future_homes_standard::smart_air_brick_validation::{
     smart_air_brick_floors, smart_air_brick_floors_mut,
 };
@@ -148,8 +148,86 @@ pub(crate) fn initial_preprocessing(
         SIMTIME_STEP,
     ))?;
     input.set_cross_vent_possible(true)?;
+    apply_hybrid_cost_ratio_control(input)?;
 
     Ok(custom_energy_supply_factors)
+}
+
+/// Price the two heat sources a hybrid heat pump chooses between
+///
+/// Where cost ratio control applies, the hybrid runs whichever of its heat pump and its boiler
+/// supplies heat more cheaply at the time. The heat pump's electricity is priced at the standard
+/// tariff and the boiler at its own declared fuel, both from SAP 10.3 Table 12, and both flat
+/// over the year, so the choice turns on the heat pump's operating efficiency alone. These are
+/// the prices the control logic behind the product database's hybrid performance data runs on:
+/// BRE's SAP Technical Note for HHIC Hybrid Classes 1a and 1b (V7, 23 January 2020) takes the
+/// prices of gas, LPG and electricity from SAP Table 12, and uses only the standard tariff for
+/// electricity rather than the separate rates of an off-peak one.
+///
+/// Where it does not apply, no schedule is emitted and the hybrid switches on backup_ctrl_type
+/// alone.
+fn apply_hybrid_cost_ratio_control(input: &mut InputForProcessing) -> anyhow::Result<()> {
+    for name in input.heat_source_wet_keys()? {
+        let heat_source_wet = input.heat_source_wet_by_key(&name)?;
+        let heat_source_wet_type = heat_source_wet
+            .get("type")
+            .ok_or_else(|| anyhow!("Type not found on heat source '{}'", name))?
+            .as_str()
+            .ok_or_else(|| anyhow!("Type field on heat source '{}' is not a string", name))?;
+        if heat_source_wet_type != "HeatPump" || !heat_source_wet.contains_key("boiler") {
+            continue;
+        }
+        let boiler = heat_source_wet["boiler"]
+            .as_object()
+            .ok_or_else(|| anyhow!("Boiler on heat source '{name}' is not an object"))?;
+        let cost_ratio_control = boiler
+            .get("cost_ratio_control")
+            .and_then(JsonValue::as_bool)
+            .ok_or_else(|| anyhow!("cost_ratio_control on heat source '{name}' must be a bool"))?;
+        let schedule = if cost_ratio_control {
+            Some(json!({
+                "cost_schedule_start_day": HYBRID_COST_SCHEDULE_START_DAY,
+                "cost_schedule_time_series_step": HYBRID_COST_SCHEDULE_TIME_SERIES_STEP,
+                "cost_schedule_hp": flat_cost_schedule(input, heat_source_wet, &name)?,
+                "cost_schedule_boiler": flat_cost_schedule(input, boiler, &name)?,
+            }))
+        } else {
+            None
+        };
+        let boiler = input
+            .heat_source_wet_by_key_mut(&name)?
+            .get_mut("boiler")
+            .and_then(JsonValue::as_object_mut)
+            .ok_or_else(|| anyhow!("Boiler on heat source '{name}' is not an object"))?;
+        boiler.shift_remove("cost_ratio_control");
+        if let Some(schedule) = schedule {
+            boiler.insert("cost_schedule_hybrid".into(), schedule);
+        }
+    }
+    Ok(())
+}
+
+fn flat_cost_schedule(
+    input: &InputForProcessing,
+    heat_source: &serde_json::Map<String, JsonValue>,
+    name: &str,
+) -> anyhow::Result<JsonValue> {
+    // Return a whole-year schedule holding a heat source's unit price at every step
+    let energy_supply_name = heat_source
+        .get("EnergySupply")
+        .and_then(JsonValue::as_str)
+        .ok_or_else(|| anyhow!("Heat source in hybrid '{name}' must have an EnergySupply"))?;
+    let fuel = input.fuel_type_for_energy_supply_reference(energy_supply_name)?;
+    // A heat network's fuel is described by its emission and primary energy factors and
+    // carries no price, so a hybrid drawing on one has nothing to compare its heat sources by
+    let unit_price = standard_unit_price(&fuel).map_err(|error| {
+        anyhow!(
+            "Hybrid heat pump '{name}' chooses between its heat sources on cost, but its \
+             EnergySupply '{energy_supply_name}' has no single SAP 10.3 Table 12 unit price. \
+             Set cost_ratio_control to false, or supply it from a fuel Table 12 prices: {error}"
+        )
+    })?;
+    Ok(json!({"main": [{"value": unit_price, "repeat": HYBRID_COST_SCHEDULE_STEPS}]}))
 }
 
 /// Apply assumptions and pre-processing steps for the Future Homes Standard
