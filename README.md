@@ -39,7 +39,7 @@ This will return an FHS compliance response.
 To do this, run:
 
 ```
-cargo run --release --features="clap indicatif" -- path/to/input.json
+cargo run --release --features="cli indicatif" -- path/to/input.json
 ```
 
 #### Individual modes
@@ -54,7 +54,7 @@ Any of the individual modes listed above may be run using the `--mode` option:
 The individual modes can be combined, e.g.:
 
 ```
-cargo run --release --features="clap indicatif" -- path/to/input.json --mode "actual actual-FEE"
+cargo run --release --features="cli indicatif" -- path/to/input.json --mode "actual actual-FEE"
 ```
 
 #### Weather file option
@@ -63,7 +63,7 @@ The wrapper uses a representative weather file by default but there is also the 
 example:
 
 ```bash
-cargo run --release --features="clap indicatif" -- path/to/input.json -e path/to/weather_file.epw
+cargo run --release --features="cli indicatif" -- path/to/input.json -e path/to/weather_file.epw
 ```
 
 #### Core output formats
@@ -71,10 +71,10 @@ cargo run --release --features="clap indicatif" -- path/to/input.json -e path/to
 Optionally, the core output format can be specified. Valid values are `csv` (default), `json` or `json csv`:
 
 ```
-cargo run --release --features="clap indicatif" -- path/to/input.json --core-output-formats "json"
+cargo run --release --features="cli indicatif" -- path/to/input.json --core-output-formats "json"
 ```
 
-The `clap` feature above is mandatory. The `indicatif` feature switches on the output of a progress bar.
+The `cli` feature above is mandatory for a run from the CLI. The `indicatif` feature switches on the output of a progress bar.
 
 ## Running tests
 
