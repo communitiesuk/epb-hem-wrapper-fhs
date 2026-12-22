@@ -83,6 +83,7 @@ const HW_SETPOINT_MAX: f64 = 60.0;
 /// Building Regulations 2010, 125 litres per person per day (requirement G2, Approved Document G),
 /// so every dwelling is taken to meet it. Meeting it shortens each Other hot water event by 5%, as
 /// SAP 10.3 Appendix J reduces other hot water use by 5% (equation J11)
+#[allow(unused)]
 const PART_G_OTHER_DURATION_FACTOR: f64 = 0.95;
 
 // Heat source positions in a hot water cylinder, as fractions of its height from the base, for a
@@ -92,6 +93,8 @@ const PART_G_OTHER_DURATION_FACTOR: f64 = 0.95;
 // positions.
 pub(crate) const HEATER_POSITION_CYLINDER_DEFAULT: f64 = 0.1;
 pub(crate) const THERMOSTAT_POSITION_CYLINDER_DEFAULT: f64 = 0.33;
+
+#[allow(unused)]
 
 /// Name under which the dwelling's single hot water source is given to the core. The input gives
 /// the source without a name, and showers, baths and other hot water uses draw from it unnamed
@@ -574,6 +577,7 @@ pub(super) fn set_temp_internal_static_calcs(input: &mut InputForProcessing) -> 
 /// A row with no fuel code is unreachable: load_emisPE_factors keeps only coded rows, and the
 /// schema admits a narrower set again. Such rows are carried so that the file matches Table 12 in
 /// full, and are not an indication that the fuel is accepted.
+#[allow(unused)]
 fn load_emis_pe_factors() -> IndexMap<String, FactorData> {
     let mut factors: IndexMap<String, FactorData> = Default::default();
 
@@ -589,6 +593,7 @@ fn load_emis_pe_factors() -> IndexMap<String, FactorData> {
 
     factors
 }
+#[allow(unused)]
 fn load_emis_pe_factors_elec() -> IndexMap<usize, ElectricityFactorData> {
     let mut emis_pe_factors_elec: IndexMap<usize, ElectricityFactorData> = Default::default();
 

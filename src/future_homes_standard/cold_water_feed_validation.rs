@@ -20,6 +20,7 @@ use indexmap::IndexMap;
 ///
 /// Returns an error if a hot water source or pre-heated tank names an undeclared cold feed, or if
 /// more than one of them uses the same pre-heated water source or WWHRS.
+#[allow(unused)]
 pub(crate) fn validate_cold_water_feeds(input: &InputForProcessing) -> anyhow::Result<()> {
     let feed_names = input.all_cold_water_feed_names()?;
     let cold_water_sources = input.root_object("ColdWaterSource")?;
