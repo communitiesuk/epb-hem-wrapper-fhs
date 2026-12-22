@@ -132,16 +132,21 @@ const HYBRID_COST_SCHEDULE_STEPS: usize =
 ///
 pub(crate) fn initial_preprocessing(
     input: &mut InputForProcessing,
+    simulated_end_hour: Option<f64>,
 ) -> anyhow::Result<IndexMap<ArcStr, CustomEnergySourceFactor>> {
+    let simulated_end_hour = simulated_end_hour.unwrap_or(SIMTIME_END);
     create_hot_water_demand(input)?;
     create_zone_area(input)?;
     create_hot_water_distribution(input)?;
     let custom_energy_supply_factors = create_custom_energy_supply_factors(input)?;
-
     apply_defaults(input)?;
-
+    apply_tank_heat_source_positions(input)?;
     input.reset_control()?;
-    input.set_simulation_time(simtime())?;
+    input.set_simulation_time(SimulationTime::new(
+        SIMTIME_START,
+        simulated_end_hour,
+        SIMTIME_STEP,
+    ))?;
     input.set_cross_vent_possible(true)?;
 
     Ok(custom_energy_supply_factors)
@@ -384,6 +389,88 @@ fn apply_defaults(input: &mut InputForProcessing) -> anyhow::Result<()> {
         }
     }
 
+    Ok(())
+}
+/// Set the heat source positions in a tank that the input does not declare.
+///
+/// Where the hot water cylinder has a single heat source, its heater and thermostat positions
+/// may be omitted, and the cylinder defaults are used in their place. Declared positions are
+/// kept. A cylinder with several heat sources, and a pre-heated tank, must declare them, since
+/// no single default places several heat sources sensibly.
+///
+/// An immersion heater's thermostat is fitted in the element, so it senses at the heater
+/// position, and its time control sets when it reheats. Its thermostat position is therefore
+/// not an input, and is set to its heater position in every storage tank.
+///
+/// A solar thermal system is not switched by a thermostat in the tank, and a smart hot water
+/// tank is controlled by its state of charge, not by thermostats, so neither is given a
+/// thermostat position.
+fn apply_tank_heat_source_positions(input: &mut InputForProcessing) -> anyhow::Result<()> {
+    let hot_water_source = input.hot_water_source_values_mut()?;
+    for hw_source in hot_water_source {
+        if hw_source["type"] == "StorageTank" || hw_source["type"] == "SmartHotWaterTank" {
+            let positions_defaulted = hw_source
+                .get("HeatSource")
+                .and_then(JsonValue::as_object)
+                .ok_or_else(|| anyhow!("Tank HeatSource must be an object"))?
+                .len()
+                == 1;
+            apply_heat_source_positions(hw_source, positions_defaulted)?;
+        }
+    }
+    if let Some(preheated_tanks) = input.preheated_water_source_mut()? {
+        for preheated_tank in preheated_tanks.values_mut() {
+            apply_heat_source_positions(preheated_tank, false)?;
+        }
+    }
+    Ok(())
+}
+/// Set the heat source positions in one tank that its input does not declare.
+///
+/// Arguments:
+/// tank                -- a storage or smart hot water tank
+/// positions_defaulted -- whether positions the input omits take the cylinder defaults
+fn apply_heat_source_positions(
+    tank: &mut serde_json::Value,
+    positions_defaulted: bool,
+) -> anyhow::Result<()> {
+    let is_storage_tank = tank
+        .get("type")
+        .and_then(JsonValue::as_str)
+        .ok_or_else(|| anyhow!("Tank type must be a string"))?
+        == "StorageTank";
+    let heat_sources = tank
+        .get_mut("HeatSource")
+        .and_then(JsonValue::as_object_mut)
+        .ok_or_else(|| anyhow!("Tank HeatSource must be an object"))?;
+    for heat_source in heat_sources.values_mut() {
+        let heat_source = heat_source
+            .as_object_mut()
+            .ok_or_else(|| anyhow!("Tank heat source must be an object"))?;
+        if positions_defaulted {
+            heat_source
+                .entry("heater_position")
+                .or_insert(json!(HEATER_POSITION_CYLINDER_DEFAULT));
+        }
+        if !is_storage_tank {
+            continue;
+        }
+        let heatsource_type = heat_source
+            .get("type")
+            .and_then(JsonValue::as_str)
+            .ok_or_else(|| anyhow!("Heat source type must be a string"))?;
+        if heatsource_type == "ImmersionHeater" {
+            let heater_position = heat_source
+                .get("heater_position")
+                .ok_or_else(|| anyhow!("Immersion heater position is required"))?
+                .clone();
+            heat_source.insert("thermostat_position".into(), heater_position);
+        } else if heatsource_type != "SolarThermalSystem" && positions_defaulted {
+            heat_source
+                .entry("thermostat_position")
+                .or_insert(json!(THERMOSTAT_POSITION_CYLINDER_DEFAULT));
+        }
+    }
     Ok(())
 }
 
@@ -5311,6 +5398,33 @@ mod tests {
     use approx::assert_relative_eq;
     use rstest::*;
 
+    #[test]
+    fn heat_source_positions_default_only_missing_positions() {
+        let mut tank = json!({
+            "type": "SmartHotWaterTank",
+            "HeatSource": {
+                "existing": {"heater_position": 0.4},
+                "missing": {},
+                "null": {"heater_position": null}
+            }
+        });
+
+        apply_heat_source_positions(&mut tank, true).unwrap();
+
+        assert_eq!(
+            tank["HeatSource"]["existing"]["heater_position"],
+            json!(0.4)
+        );
+        assert_eq!(tank["HeatSource"]["missing"]["heater_position"], json!(0.1));
+        assert!(tank["HeatSource"]["null"]["heater_position"].is_null());
+    }
+
+    #[test]
+    fn heat_source_positions_reject_non_object_heat_sources() {
+        let mut tank = json!({"type": "StorageTank", "HeatSource": []});
+        assert!(apply_heat_source_positions(&mut tank, true).is_err());
+    }
+
     #[fixture]
     fn whole_dwelling_zone() -> JsonValue {
         json!({
@@ -9097,7 +9211,7 @@ mod tests {
             project["ExternalConditions"]["shading_segments"] = shading_segments;
 
             let mut project = InputForProcessing { input: project };
-            initial_preprocessing(&mut project).unwrap();
+            initial_preprocessing(&mut project, None).unwrap();
             final_preprocessing(&mut project).unwrap();
             project.input
         }
@@ -9173,7 +9287,7 @@ mod tests {
             project["ExternalConditions"]["shading_segments"] = shading_segments;
 
             let mut input = InputForProcessing { input: project };
-            initial_preprocessing(&mut input).unwrap();
+            initial_preprocessing(&mut input, None).unwrap();
             final_preprocessing(&mut input).unwrap();
             input.input["Zone"]["whole dwelling"]["area"] = json!(TFA);
             input.finalize().unwrap()

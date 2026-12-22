@@ -381,7 +381,7 @@ mod tests {
         project["ExternalConditions"]["shading_segments"] = shading_segments;
 
         let mut project = InputForProcessing { input: project };
-        initial_preprocessing(&mut project).unwrap();
+        initial_preprocessing(&mut project, None).unwrap();
         final_preprocessing(&mut project).unwrap();
 
         serde_json::from_value(project.input).unwrap()
@@ -471,7 +471,7 @@ mod tests {
         project["ExternalConditions"]["shading_segments"] = shading_segments;
 
         let mut project = InputForProcessing { input: project };
-        initial_preprocessing(&mut project).unwrap();
+        initial_preprocessing(&mut project, None).unwrap();
         final_preprocessing(&mut project).unwrap();
 
         serde_json::from_value(project.input).unwrap()
@@ -563,7 +563,7 @@ mod tests {
 
         let mut project = InputForProcessing { input: project };
 
-        initial_preprocessing(&mut project).expect("");
+        initial_preprocessing(&mut project, None).expect("");
         final_preprocessing(&mut project).expect("");
 
         project.finalize().unwrap()

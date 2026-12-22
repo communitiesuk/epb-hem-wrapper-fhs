@@ -460,6 +460,19 @@ impl InputForProcessing {
         Ok(self.root()?.get("PreHeatedWaterSource"))
     }
 
+    pub(crate) fn preheated_water_source_mut(
+        &mut self,
+    ) -> JsonAccessResult<Option<&mut Map<String, JsonValue>>> {
+        self.root_mut()?
+            .get_mut("PreHeatedWaterSource")
+            .map(|value| {
+                value
+                    .as_object_mut()
+                    .ok_or_else(|| json_error("PreHeatedWaterSource node was not an object"))
+            })
+            .transpose()
+    }
+
     pub(crate) fn remove_preheated_water_sources(&mut self) -> JsonAccessResult<&mut Self> {
         self.remove_root_key("PreHeatedWaterSource")
     }
@@ -811,6 +824,12 @@ impl InputForProcessing {
 
     pub fn hot_water_source_mut(&mut self) -> JsonAccessResult<&mut Map<String, JsonValue>> {
         self.root_object_mut("HotWaterSource")
+    }
+    pub fn hot_water_source_values_mut(&mut self) -> JsonAccessResult<Vec<&mut JsonValue>> {
+        Ok(self
+            .hot_water_source_mut()?
+            .values_mut()
+            .collect::<Vec<_>>())
     }
 
     pub fn names_of_energy_supplies_with_diverters(&self) -> JsonAccessResult<Vec<ArcStr>> {
