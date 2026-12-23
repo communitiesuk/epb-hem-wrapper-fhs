@@ -318,6 +318,16 @@ static COLD_WATER_LOSS_PROFILE_DATA: LazyLock<HalfHourWeeklyProfileData> = LazyL
         .expect("Could not read cold_water_loss_profile.csv")
 });
 
+/// Place the dwelling's hot water source under the name the wrapper and core use for it.
+/// The input gives the single hot water source directly. The core takes hot water sources by
+/// name, and every outlet that names none draws from the only one, so no outlet needs naming it.
+fn name_hot_water_source(input: &mut InputForProcessing) -> anyhow::Result<()> {
+    let hot_water_source = input.hot_water_source()?;
+    let hot_water_source_with_name = json!({HOT_WATER_SOURCE_NAME: hot_water_source});
+    input.set_hot_water_source(hot_water_source_with_name)?;
+    Ok(())
+}
+
 fn apply_defaults(input: &mut InputForProcessing) -> anyhow::Result<()> {
     for building_element in input.all_building_element_values_mut()? {
         let building_element_type = building_element
