@@ -23,7 +23,8 @@ use home_energy_model::core::schedule::WaterScheduleEventType;
 use home_energy_model::core::simulation_time::SimulationTime;
 use home_energy_model::core::space_heat_demand::building_element::convert_uvalue_to_resistance;
 use home_energy_model::core::units::{
-    Orientation360, DAYS_IN_MONTH, DAYS_PER_YEAR, HOURS_PER_DAY, WATTS_PER_KILOWATT,
+    Orientation360, DAYS_IN_MONTH, DAYS_PER_YEAR, HOURS_PER_DAY, SECONDS_PER_MINUTE,
+    WATTS_PER_KILOWATT,
 };
 use home_energy_model::input::{
     CustomEnergySourceFactor, EnergySupplyDetails, FuelType, HeatSourceWetDetails, Input,
@@ -280,7 +281,7 @@ pub(crate) fn final_preprocessing(
             hw_source.insert("setpoint_temp".into(), json!(HW_TEMPERATURE));
         }
     }
-
+    set_temp_flow_limit_upper(input)?;
     {
         let cold_water_feed_temps = create_cold_water_feed_temps(input)?;
         create_hot_water_use_pattern(input, tfa, n_occupants, &cold_water_feed_temps)?;
@@ -321,11 +322,245 @@ static COLD_WATER_LOSS_PROFILE_DATA: LazyLock<HalfHourWeeklyProfileData> = LazyL
 /// Place the dwelling's hot water source under the name the wrapper and core use for it.
 /// The input gives the single hot water source directly. The core takes hot water sources by
 /// name, and every outlet that names none draws from the only one, so no outlet needs naming it.
+#[allow(unused)]
 fn name_hot_water_source(input: &mut InputForProcessing) -> anyhow::Result<()> {
     let hot_water_source = input.hot_water_source()?;
     let hot_water_source_with_name = json!({HOT_WATER_SOURCE_NAME: hot_water_source});
     input.set_hot_water_source(hot_water_source_with_name)?;
     Ok(())
+}
+
+/// Set the upper flow temperature limit on every wet heat source connection.
+///
+/// The limit caps the flow temperature the heat source is asked for, so each value is the highest
+/// flow temperature the connection needs, derived from inputs already given:
+///
+/// - space heating: the design flow temperature, plus, where the heat pump charges a buffer
+///   tank, the temperature rise across the heat pump that the buffer tank can call for, as
+///   returned by temp_diff_buffer_tank_charging_max;
+/// - a hot water cylinder: the highest cylinder setpoint the wrapper applies;
+/// - a PCM heat battery: its maximum temperature plus the approach temperature difference the
+///   core adds when charging, capped at the charging heat pump's maximum return temperature,
+///   above which the core stops the heat pump. The design flow temperature does not apply here,
+///   as it can fall below the battery's phase change temperature.
+fn set_temp_flow_limit_upper(input: &mut InputForProcessing) -> anyhow::Result<()> {
+    for space_heat_system_name in input.space_heat_system_keys()? {
+        let space_heat_system = input
+            .space_heat_system_for_key(&space_heat_system_name)?
+            .ok_or_else(|| anyhow!("Space heat system '{space_heat_system_name}' not found"))?;
+        if space_heat_system.get("type").and_then(JsonValue::as_str) != Some("WetDistribution") {
+            continue;
+        }
+        let heat_source_name = space_heat_system
+            .get("HeatSource")
+            .and_then(|heat_source| heat_source.get("name"))
+            .and_then(JsonValue::as_str)
+            .ok_or_else(|| {
+                anyhow!("Space heat system '{space_heat_system_name}' has no heat source name")
+            })?;
+        let heat_source_wet = input.heat_source_wet_by_key(heat_source_name)?;
+        let mut temp_flow_limit_upper = space_heat_system
+            .get("design_flow_temp")
+            .and_then(JsonValue::as_f64)
+            .ok_or_else(|| {
+                anyhow!(
+                    "Space heat system '{space_heat_system_name}' has no numeric design_flow_temp"
+                )
+            })?;
+        if heat_source_wet.contains_key("BufferTank") {
+            temp_flow_limit_upper +=
+                temp_diff_buffer_tank_charging_max(space_heat_system, heat_source_wet)?;
+        }
+        let heat_source = input
+            .space_heat_systems_mut()?
+            .get_mut(space_heat_system_name.as_str())
+            .and_then(|space_heat_system| space_heat_system.get_mut("HeatSource"))
+            .and_then(JsonValue::as_object_mut)
+            .ok_or_else(|| {
+                anyhow!("Space heat system '{space_heat_system_name}' has no heat source object")
+            })?;
+        heat_source.insert("temp_flow_limit_upper".into(), json!(temp_flow_limit_upper));
+    }
+    for source_type in ["HotWaterSource", "PreHeatedWaterSource"] {
+        let water_sources = match source_type {
+            "HotWaterSource" => Some(input.hot_water_source_mut()?),
+            "PreHeatedWaterSource" => input.preheated_water_source_mut()?,
+            _ => None,
+        };
+        if let Some(water_sources) = water_sources {
+            for (water_source_name, water_source) in water_sources {
+                if !matches!(
+                    water_source.get("type").and_then(JsonValue::as_str),
+                    Some("StorageTank" | "SmartHotWaterTank")
+                ) {
+                    continue;
+                }
+                let heat_sources = water_source
+                    .get_mut("HeatSource")
+                    .and_then(JsonValue::as_object_mut)
+                    .ok_or_else(|| {
+                        anyhow!("Water source '{water_source_name}' has no HeatSource object")
+                    })?;
+                for heat_source in heat_sources.values_mut() {
+                    if heat_source.get("type").and_then(JsonValue::as_str) == Some("HeatSourceWet")
+                    {
+                        heat_source
+                            .as_object_mut()
+                            .ok_or_else(|| anyhow!("Water heat source is not an object"))?
+                            .insert("temp_flow_limit_upper".into(), json!(HW_SETPOINT_MAX));
+                    }
+                }
+            }
+        }
+    }
+
+    for heat_source_wet_name in input.heat_source_wet_keys()? {
+        let heat_source_wet = input.heat_source_wet_by_key(&heat_source_wet_name)?;
+        if heat_source_wet.get("type").and_then(JsonValue::as_str) != Some("HeatBattery")
+            || heat_source_wet
+                .get("battery_type")
+                .and_then(JsonValue::as_str)
+                != Some("pcm")
+        {
+            continue;
+        }
+        let Some(charging_sources) = heat_source_wet.get("HeatSource") else {
+            continue;
+        };
+        let charging_sources = charging_sources.as_object().ok_or_else(|| {
+            anyhow!("Heat battery '{heat_source_wet_name}' HeatSource is not an object")
+        })?;
+        let mut charging_source_limits = Vec::new();
+        for (charging_source_name, charging_source) in charging_sources {
+            if charging_source.get("type").and_then(JsonValue::as_str) == Some("HeatSourceWet") {
+                charging_source_limits.push((
+                    charging_source_name.clone(),
+                    temp_flow_limit_upper_pcm_charging(input, heat_source_wet, charging_source)?,
+                ));
+            }
+        }
+        let charging_sources = input
+            .heat_source_wet_by_key_mut(&heat_source_wet_name)?
+            .get_mut("HeatSource")
+            .and_then(JsonValue::as_object_mut)
+            .ok_or_else(|| {
+                anyhow!("Heat battery '{heat_source_wet_name}' HeatSource is not an object")
+            })?;
+        for (charging_source_name, temp_flow_limit_upper) in charging_source_limits {
+            let charging_source = charging_sources
+                .get_mut(&charging_source_name)
+                .and_then(JsonValue::as_object_mut)
+                .ok_or_else(|| {
+                    anyhow!("Charging source '{charging_source_name}' is not an object")
+                })?;
+            charging_source.insert("temp_flow_limit_upper".into(), json!(temp_flow_limit_upper));
+        }
+    }
+
+    Ok(())
+}
+
+/// Return the largest temperature rise across a heat pump that a buffer tank can call for.
+///
+/// The heat pump returns water from the bottom of the buffer tank, which is no warmer than the
+/// emitters' design flow temperature, and raises it by the rise returned here. With the flow rate
+/// on the heat pump side free to vary, the rise is the design temperature difference across the
+/// emitters. Where that flow rate is held at the emitter circuit's maximum, or fixed at its design
+/// flow rate, the rise grows with the heat delivered, and at most carries the heat pump's highest
+/// tested capacity at that flow rate.
+///
+/// Args:
+///     space_heat_system: the wet distribution system the buffer tank serves
+///     heat_pump: the heat pump charging the buffer tank
+///
+/// Returns:
+///     The larger of the design temperature difference across the emitters and the rise that
+///     carries the heat pump's highest tested capacity at the heat pump side's limiting flow
+///     rate, in K.
+fn temp_diff_buffer_tank_charging_max(
+    space_heat_system: &JsonValue,
+    heat_pump: &serde_json::Map<String, JsonValue>,
+) -> anyhow::Result<f64> {
+    let variable_flow = space_heat_system
+        .get("variable_flow")
+        .and_then(JsonValue::as_bool)
+        .ok_or_else(|| anyhow!("Variable flow flag is missing or invalid"))?;
+    let flow_field = if variable_flow {
+        "max_flow_rate"
+    } else {
+        "design_flow_rate"
+    };
+    let flow_rate_limiting = space_heat_system
+        .get(flow_field)
+        .and_then(JsonValue::as_f64)
+        .ok_or_else(|| {
+            anyhow!("Buffer tank flow rate is missing or invalid for field '{flow_field}'")
+        })?;
+    if flow_rate_limiting <= 0. {
+        bail!("Buffer tank flow rate must be positive");
+    }
+    let test_data = heat_pump
+        .get("test_data_EN14825")
+        .and_then(JsonValue::as_array)
+        .ok_or_else(|| anyhow!("Missing or invalid heat pump test_data_EN14825"))?;
+    let capacity_max = test_data
+        .iter()
+        .map(|test| {
+            test.get("capacity")
+                .and_then(JsonValue::as_f64)
+                .ok_or_else(|| anyhow!("Heat pump test has no numeric capacity"))
+        })
+        .collect::<anyhow::Result<Vec<_>>>()?
+        .into_iter()
+        .reduce(f64::max)
+        .ok_or_else(|| anyhow!("Heat pump test_data_EN14825 is empty"))?;
+    // TODO: Update to use core WATER method when pointing at correct branch
+    const WATER_VOLUMETRIC_HEAT_CAPACITY: f64 = 4184.;
+    let temp_diff_capacity_max = capacity_max * WATTS_PER_KILOWATT as f64
+        / (flow_rate_limiting / SECONDS_PER_MINUTE as f64 * WATER_VOLUMETRIC_HEAT_CAPACITY);
+    let temp_diff_emit_dsgn = space_heat_system
+        .get("temp_diff_emit_dsgn")
+        .and_then(JsonValue::as_f64)
+        .ok_or_else(|| anyhow!("Missing or invalid temp_diff_emit_dsgn"))?;
+    Ok(temp_diff_emit_dsgn.max(temp_diff_capacity_max))
+}
+
+/// Return the upper flow temperature limit for a wet heat source charging a PCM heat battery.
+///
+/// Args:
+///     heat_sources_wet: the dwelling's wet heat sources, holding the one the charging source names
+///     battery: the PCM heat battery being charged
+///     charging_source: the battery's hydronic charging source
+///
+/// Returns:
+///     The battery's maximum temperature plus the approach temperature difference the core adds
+///     when charging, capped at the charging heat pump's maximum return temperature, above which
+///     the core stops the heat pump.
+fn temp_flow_limit_upper_pcm_charging(
+    input: &InputForProcessing,
+    battery: &serde_json::Map<String, JsonValue>,
+    charging_source: &JsonValue,
+) -> anyhow::Result<f64> {
+    // TODO: Update to use core HeatBatteryPCM.CHARGE_APPROACH_TEMP_DIFF_C when pointing at correct branch
+    const CHARGE_APPROACH_TEMP_DIFF_C: f64 = 5.;
+    let max_temperature = battery
+        .get("max_temperature")
+        .and_then(JsonValue::as_f64)
+        .ok_or_else(|| anyhow!("PCM heat battery has no numeric max_temperature"))?;
+    let heat_source_name = charging_source
+        .get("name")
+        .and_then(JsonValue::as_str)
+        .ok_or_else(|| anyhow!("PCM charging source has no name"))?;
+    let heat_source_wet = input.heat_source_wet_by_key(heat_source_name)?;
+    let temp_flow_limit_upper = max_temperature + CHARGE_APPROACH_TEMP_DIFF_C;
+    match heat_source_wet.get("temp_return_feed_max") {
+        None | Some(JsonValue::Null) => Ok(temp_flow_limit_upper),
+        Some(temp_return_feed_max) => Ok(temp_flow_limit_upper.min(
+            temp_return_feed_max.as_f64().ok_or_else(|| {
+                anyhow!("Heat source '{heat_source_name}' has invalid temp_return_feed_max")
+            })?,
+        )),
+    }
 }
 
 fn apply_defaults(input: &mut InputForProcessing) -> anyhow::Result<()> {
