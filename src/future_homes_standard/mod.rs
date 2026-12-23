@@ -43,6 +43,7 @@ mod part_f_validation;
 pub(crate) mod project_lookups;
 pub(crate) mod sleeved_dhn_validation;
 pub(crate) mod smart_air_brick_validation;
+pub(crate) mod smart_hot_water_tank_validation;
 pub(crate) mod storeys_validation;
 pub(crate) mod ventilation;
 pub(crate) mod window_validation;

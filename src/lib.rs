@@ -4,6 +4,7 @@ use crate::future_homes_standard::heat_battery_validation::validate_heat_battery
 use crate::future_homes_standard::input::{ingest_for_processing, InputForProcessing};
 use crate::future_homes_standard::sleeved_dhn_validation::validate_sleeved_dhn;
 use crate::future_homes_standard::smart_air_brick_validation::validate_smart_air_brick_floors;
+use crate::future_homes_standard::smart_hot_water_tank_validation::validate_smart_hot_water_tank_heater_positions;
 use crate::future_homes_standard::storeys_validation::validate_storeys_in_building_and_dwelling;
 use crate::future_homes_standard::window_validation::{
     validate_existence_of_window, validate_window_base_height_within_ventilation_zone,
@@ -220,6 +221,10 @@ pub async fn run_wrappers(
             // Before the mode branch, because notional and FEE preprocessing remove the diverter and a
             // later check would pass those modes and fail the actual one on the same input file
             validate_diverter_heat_sources(&input_for_processing)?;
+            // Validate each smart hot water tank's heat sources share one heater position. Before the mode
+            // branch, because notional preprocessing rebuilds the cylinder and removes the pre-heated tank,
+            // so a later check would pass the notional modes and fail the actual ones on the same input file
+            validate_smart_hot_water_tank_heater_positions(&input_for_processing)?;
 
             Ok(input_for_processing)
         }
