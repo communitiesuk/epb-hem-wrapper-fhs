@@ -61,9 +61,7 @@ fn is_eer_applicable_source(project: &Input, source: &str) -> bool {
 
     // The premise is that the source either is a space heat system itself, directly identifies
     // itself as space_heating or is an auxiliary pump.
-    let is_space_heating = project
-        .space_heat_system()
-        .is_some_and(|systems| systems.contains_key(source))
+    let is_space_heating = project.space_heat_system().contains_key(source)
         || source.contains("space_heating")
         || source.contains("auxiliary");
 
@@ -406,6 +404,8 @@ mod tests {
             "total_floor_area": 100,
             "space_heat_demand_total": 1000,
             "space_cool_demand_total": -100,
+            "space_heat_demand_unmet_incremental_total": 0,
+            "space_cool_demand_unmet_incremental_total": 0,
             "electricity_peak_consumption": {
                 "peak": 10,
                 "index": 1,
@@ -496,6 +496,8 @@ mod tests {
             "total_floor_area": 100,
             "space_heat_demand_total": 1000,
             "space_cool_demand_total": -100,
+            "space_heat_demand_unmet_incremental_total": 0,
+            "space_cool_demand_unmet_incremental_total": 0,
             "electricity_peak_consumption": {
                 "peak": 10,
                 "index": 1,
@@ -588,6 +590,8 @@ mod tests {
             "total_floor_area": 100,
             "space_heat_demand_total": 1000,
             "space_cool_demand_total": -100,
+            "space_heat_demand_unmet_incremental_total": 0,
+            "space_cool_demand_unmet_incremental_total": 0,
             "electricity_peak_consumption": {
                 "peak": 10,
                 "index": 1,
@@ -671,6 +675,10 @@ mod tests {
                 "internal_air_temp": {},
                 "space_heat_demand": {},
                 "space_cool_demand": {},
+                "space_heat_demand_unmet": {},
+                "space_cool_demand_unmet": {},
+                "space_heat_demand_unmet_incremental": {},
+                "space_cool_demand_unmet_incremental": {},
             },
             "heating_cooling_system": {
                 "heating_system_output": {},
@@ -708,6 +716,8 @@ mod tests {
             "total_floor_area": 100,
             "space_heat_demand_total": 1000,
             "space_cool_demand_total": -100,
+            "space_heat_demand_unmet_incremental_total": 0,
+            "space_cool_demand_unmet_incremental_total": 0,
             "electricity_peak_consumption": {
                 "peak": 10,
                 "index": 1,

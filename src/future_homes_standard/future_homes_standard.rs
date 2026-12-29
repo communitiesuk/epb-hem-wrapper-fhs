@@ -17,7 +17,7 @@ use accurate::{sum::Sum2, traits::*};
 use anyhow::{anyhow, bail};
 use csv::{Reader, WriterBuilder};
 use home_energy_model::core::external_conditions::{
-    create_external_conditions, ExternalConditions, WindowShadingObject,
+    create_external_conditions, ExternalConditions, WindowShading,
 };
 use home_energy_model::core::schedule::WaterScheduleEventType;
 use home_energy_model::core::simulation_time::SimulationTime;
@@ -94,8 +94,6 @@ const PART_G_OTHER_DURATION_FACTOR: f64 = 0.95;
 // positions.
 pub(crate) const HEATER_POSITION_CYLINDER_DEFAULT: f64 = 0.1;
 pub(crate) const THERMOSTAT_POSITION_CYLINDER_DEFAULT: f64 = 0.33;
-
-#[allow(unused)]
 
 /// Name under which the dwelling's single hot water source is given to the core. The input gives
 /// the source without a name, and showers, baths and other hot water uses draw from it unnamed
@@ -1982,22 +1980,20 @@ fn create_heating_pattern(input: &mut InputForProcessing) -> anyhow::Result<()> 
 ///  These devices charge on a 7-hour off-peak electricity tariff (Economy 7), so their
 /// electricity costs must be split between off-peak and on-peak rates for EER calculation.
 pub(crate) fn has_offpeak_electricity_devices(input: &Input) -> anyhow::Result<bool> {
-    if let Some(space_heat_system) = input.space_heat_system() {
-        if space_heat_system
-            .values()
-            .any(|shs| matches!(shs, SpaceHeatSystemDetails::ElectricStorageHeater { .. }))
-        {
-            return Ok(true);
-        }
+    if input
+        .space_heat_system()
+        .values()
+        .any(|shs| matches!(shs, SpaceHeatSystemDetails::ElectricStorageHeater { .. }))
+    {
+        return Ok(true);
     }
 
-    if let Some(heat_source_wet) = input.heat_source_wet() {
-        if heat_source_wet
-            .values()
-            .any(|hsw| matches!(hsw, HeatSourceWetDetails::HeatBattery { .. }))
-        {
-            return Ok(true);
-        }
+    if input
+        .heat_source_wet()
+        .values()
+        .any(|hsw| matches!(hsw, HeatSourceWetDetails::HeatBattery { .. }))
+    {
+        return Ok(true);
     }
 
     Ok(false)
@@ -4806,7 +4802,7 @@ fn daylight_factor(input: &InputForProcessing, total_floor_area: f64) -> anyhow:
                 .get("shading")
                 .ok_or_else(|| anyhow!("Shading field missing for transparent building element"))?;
 
-            let shading: Vec<WindowShadingObject> = serde_json::from_value(json!(shading))?;
+            let shading: Vec<WindowShading> = serde_json::from_value(json!(shading))?;
 
             let w_area = width * height;
 
@@ -4856,7 +4852,7 @@ fn shading_factor(
     width: f64,
     tilt: f64,
     orientation: Orientation360,
-    shading: &[WindowShadingObject],
+    shading: &[WindowShading],
 ) -> anyhow::Result<Vec<f64>> {
     // there is code in the upstream Python to convert orientations from -180 to +180 (anticlockwise) to 0-360 (clockwise)
     // but the Rust input code has already implicitly performed this conversion on the way in, so we don't need to do it here
@@ -4924,11 +4920,12 @@ fn shading_factor(
         input_external_conditions
             .shading_segments()
             .map(|x| x.to_vec()),
-    );
+    )?;
 
     let window_shading_expanded = ExternalConditions::window_shading_expand_reveals(shading);
 
-    time.iter()
+    Ok(time
+        .iter()
         .map(|t_it| {
             conditions.direct_shading_reduction_factor(
                 base_height,
@@ -4940,7 +4937,7 @@ fn shading_factor(
                 t_it,
             )
         })
-        .collect()
+        .collect())
 }
 
 fn top_up_lighting(

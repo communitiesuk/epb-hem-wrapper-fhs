@@ -127,7 +127,7 @@ mod bit_generator {
             }
 
             let mut words = [0_u64; 4];
-            for (idx, chunk) in state32.chunks_exact(2).enumerate() {
+            for (idx, chunk) in state32.as_chunks::<2>().0.iter().enumerate() {
                 words[idx] = (chunk[0] as u64) | ((chunk[1] as u64) << 32);
             }
             SeedState { words }

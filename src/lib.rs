@@ -314,7 +314,7 @@ pub async fn run_wrappers(
                         HemError::Infrastructure(batch.to_string())
                     }
                     BatchError::CalculationFailures(mut failures) => {
-                        failures.sort_by(|a, b| a.key.cmp(&b.key));
+                        failures.sort_by_key(|a| a.key);
 
                         failures.into_iter().next().expect("At least one failure was expected in a BatchError::CalculationFailures variant").error
                     }

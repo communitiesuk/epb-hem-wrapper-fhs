@@ -47,7 +47,7 @@ use home_energy_model::input::{
     PITCH_LIMIT_HORIZ_CEILING,
 };
 use home_energy_model::statistics::{np_interp, percentile};
-use home_energy_model::{ArcStr, ParkingLotMutex, ParkingLotRwLock};
+use home_energy_model::{smallvec, ArcStr, ParkingLotMutex, ParkingLotRwLock, SmallVec};
 use indexmap::IndexMap;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -79,7 +79,7 @@ impl HotWaterSourceBehaviour for MockHotWaterSource {
 
     fn demand_hot_water(
         &self,
-        _usage_events: Vec<WaterEventResult>,
+        _usage_events: &[WaterEventResult],
         _simtime: Timestep,
     ) -> anyhow::Result<f64> {
         unreachable!()
@@ -90,8 +90,8 @@ impl HotWaterSourceBehaviour for MockHotWaterSource {
         volume_required: f64,
         _volume_required_already: f64,
         _simtime: Timestep,
-    ) -> anyhow::Result<Vec<(f64, f64)>> {
-        Ok(vec![(HW_TEMPERATURE, volume_required)])
+    ) -> anyhow::Result<SmallVec<[(f64, f64); 4]>> {
+        Ok(smallvec![(HW_TEMPERATURE, volume_required)])
     }
 }
 
@@ -1334,7 +1334,7 @@ fn calc_daily_hw_demand(
         Arc::new(ParkingLotRwLock::new(EnergySupplyBuilder::new(
             serde_json::from_value(electricity_supply.and_then(|map| map.get("fuel")).ok_or_else(|| anyhow!("FHS Notional wrapper expected existence of energy supply with key '{ENERGY_SUPPLY_NAME_ELECTRICITY}'"))?.to_owned())?,
             simtime.total_steps(),
-        ).with_export_capable(electricity_supply.is_some_and(|map| map.get("is_export_capable").and_then(|v| v.as_bool()).unwrap_or(true))).build()))
+        ).with_export_capable(electricity_supply.is_some_and(|map| map.get("is_export_capable").and_then(|v| v.as_bool()).unwrap_or(true))).build()?))
     };
 
     let dhw_demand = DomesticHotWaterDemand::new(
@@ -1382,7 +1382,7 @@ fn calc_daily_hw_demand(
 
         // Convert from litres to kWh
         let cold_water_temperature =
-            cold_water_sources[cold_water_source_key].get_temp_cold_water(0.0, t_it)?;
+            cold_water_sources[cold_water_source_key].get_temp_cold_water(0.0, t_it);
         hw_energy_demand[t_idx] = water_demand_to_kwh(
             hw_demand_vol["hw cylinder"],
             HW_TEMPERATURE,
